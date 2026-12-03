@@ -1,15 +1,26 @@
 # Tilt Flight - notes for Claude
 
-## When the user asks to test / play
-1. Send the direct download link: https://github.com/henrysclaudecode/TiltFlight/archive/refs/heads/main.zip
-   (repo page: https://github.com/henrysclaudecode/TiltFlight)
-2. Then give the exact terminal commands, one per code block, for Mac and Windows, covering everything:
-   - install prerequisites (Node.js LTS) and a check that it is installed (`node -v`, `npm -v`)
-   - download + unzip into a known folder from the terminal, so the location is certain
-   - `cd` into the folder AND a command that proves they are in the right folder (list `package.json`)
-   - login/auth: say explicitly what is needed (repo is public: none; game has no accounts)
-   - `npm install`, then `npm start`
-   - finish with what to open (http://localhost:3000), scanning the QR code, and the one-time phone certificate warning
+## Test handoff format (use EXACTLY this when the user asks to test)
+User is on Windows, Command Prompt, user folder C:\Users\ichbi, downloads to C:\Users\ichbi\Downloads.
+Numbered steps, each command alone in a plain code block, no extra sections or explanations:
+
+1. Download. Open this link while signed in to GitHub, unzip it, and use the folder that has `package.json` directly inside it:
+<https://github.com/OWNER/REPO/archive/refs/heads/BRANCH.zip>
+```
+cd C:\Users\ichbi\Downloads\REPO-BRANCH-with-slashes-as-dashes
+```
+2. Install
+```
+npm install
+```
+3. (project-specific fixes, e.g. Expo: `set __UNSAFE_EXPO_HOME_DIRECTORY=%CD%\.expo-home` - only lasts while this Command Prompt window is open)
+4. Login (e.g. `npx expo login`; omit the step if the project needs none)
+5. Start
+```
+npm start   (or npx expo start, etc.)
+```
+
+For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/heads/main.zip, folder C:\Users\ichbi\Downloads\TiltFlight-main, no login, start with `npm start`.
 
 ## Project
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
