@@ -291,3 +291,7 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
   opacity: 0;
   pointer-events: none;
 }
+
+.options li.setting { display: flex; justify-content: space-between; align-items: center; gap: 1em; }
+.setting-value { display: inline-flex; align-items: center; gap: 0.5em; }
+.setting-value .arrow { font-size: 0.6em; opacity: 0.55; }

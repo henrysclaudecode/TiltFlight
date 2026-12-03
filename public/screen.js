@@ -13,9 +13,23 @@ const BOOST_UNLOCK = 0.3;         // after running dry, usable again at 30%
 const MAX_BANK = 60;              // degrees
 const MAX_PITCH = 45;             // degrees
 const MAX_TURN_RATE = 45;         // degrees/s at full bank
-const TILT_GAIN = 1.5;            // phone degrees -> plane degrees
+const TILT_GAIN = 1.5;            // pitch: phone degrees -> plane degrees
 const DEADZONE = 3;               // phone degrees ignored around level
 const ATTITUDE_RESPONSE = 2.4;    // how quickly the plane follows the phone (1/s)
+
+// v1.1 turning
+const ROLL_IN_RESPONSE = 2.4;     // rolling into a bank (1/s): smooth
+const ROLL_OUT_RESPONSE = 5.0;    // rolling out of a bank (1/s): about twice as fast
+const LEVEL_ASSIST_ZONE = 8;      // phone within 8 degrees of centered = wings level
+const LEVEL_ASSIST_RESPONSE = 6.0;// how firmly the wings snap level (1/s)
+// Phone rotation (degrees past the dead zone) that gives a full 60 degree bank.
+const SENSITIVITY = {
+  low: { label: 'Low', fullTurn: 85 },
+  medium: { label: 'Medium', fullTurn: 70 },
+  high: { label: 'High', fullTurn: 55 },
+};
+const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
+const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
 const CITY_HALF = 700;            // city spans -700..700 m (1.4 km square)
 const BOUNDARY = 770;             // past this the plane is steered back
 const PLANE_RADIUS = 3.2;         // collision radius, m
@@ -361,8 +375,19 @@ function hitsBuilding(p) {
   return false;
 }
 
+// Smooth response curve: fine control near centre, a soft approach to full
+// bank (no hard wall), so every degree of phone rotation still matters.
+function turnCurve(x) {
+  const a = Math.min(Math.abs(x), 1);
+  const smooth = a * a * (3 - 2 * a);
+  return Math.sign(x) * (0.4 * a + 0.6 * smooth);
+}
+
 function stepFlight(dt) {
-  let rollTarget = clamp(applyDeadzone(input.roll) * TILT_GAIN, -MAX_BANK, MAX_BANK) * DEG;
+  const fullTurn = SENSITIVITY[sensitivity].fullTurn;
+  const levelAssist = Math.abs(input.roll) < LEVEL_ASSIST_ZONE;
+  let rollTarget = levelAssist ? 0 : turnCurve(applyDeadzone(input.roll) / fullTurn) * MAX_BANK * DEG;
+  let rollAssisted = levelAssist;
   let pitchTarget = clamp(applyDeadzone(input.pitch) * TILT_GAIN, -MAX_PITCH, MAX_PITCH) * DEG;
   flight.notice = null;
 
@@ -372,6 +397,7 @@ function stepFlight(dt) {
     const towardCentre = Math.atan2(flight.pos.x, flight.pos.z);
     const diff = wrapAngle(towardCentre - flight.yaw);
     rollTarget = clamp(-diff / DEG * 1.5, -MAX_BANK, MAX_BANK) * DEG;
+    rollAssisted = false;
     flight.notice = { text: 'Turning back', info: true };
   }
 
@@ -382,7 +408,9 @@ function stepFlight(dt) {
 
   // Ease the attitude toward what the phone asks for.
   const k = 1 - Math.exp(-ATTITUDE_RESPONSE * dt);
-  flight.roll += (rollTarget - flight.roll) * k;
+  const unwinding = Math.abs(rollTarget) < Math.abs(flight.roll) || Math.sign(rollTarget) !== Math.sign(flight.roll);
+  const rollRate = rollAssisted ? LEVEL_ASSIST_RESPONSE : (unwinding ? ROLL_OUT_RESPONSE : ROLL_IN_RESPONSE);
+  flight.roll += (rollTarget - flight.roll) * (1 - Math.exp(-rollRate * dt));
   flight.pitch += (pitchTarget - flight.pitch) * (atCeiling && flight.pitch > 0 ? Math.max(k, 0.25) : k);
 
   // Bank turns the plane.
@@ -477,6 +505,22 @@ function saveRun(t) {
   return t > previousBest;
 }
 
+function loadSensitivity() {
+  try {
+    const v = localStorage.getItem(SENSITIVITY_KEY);
+    if (v && SENSITIVITY[v]) return v;
+  } catch (_) { /* storage blocked */ }
+  return 'medium';
+}
+let sensitivity = loadSensitivity();
+
+function changeSensitivity(step) {
+  const i = SENSITIVITY_ORDER.indexOf(sensitivity);
+  sensitivity = SENSITIVITY_ORDER[(i + step + SENSITIVITY_ORDER.length) % SENSITIVITY_ORDER.length];
+  try { localStorage.setItem(SENSITIVITY_KEY, sensitivity); } catch (_) { /* storage blocked */ }
+  renderMenu();
+}
+
 function formatTime(sec) {
   const m = Math.floor(sec / 60);
   const s = sec - m * 60;
@@ -535,6 +579,7 @@ function sendMode() {
 function renderMenu() {
   const records = loadRecords();
   $('menu-best').textContent = records.length ? formatTime(records[0].t) : 'No runs yet';
+  $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
   highlight('menu-options', menuIndex);
 }
 
@@ -616,12 +661,17 @@ function onButton(name) {
   switch (state) {
     case 'menu': {
       const count = $('menu-options').children.length;
+      const current = $('menu-options').children[menuIndex].dataset.action;
+      if (current === 'sensitivity' && (name === 'left' || name === 'right')) {
+        changeSensitivity(name === 'left' ? -1 : 1);
+        return;
+      }
       if (name === 'up' || name === 'left') menuIndex = (menuIndex + count - 1) % count;
       if (name === 'down' || name === 'right') menuIndex = (menuIndex + 1) % count;
       if (name === 'ok') {
-        const action = $('menu-options').children[menuIndex].dataset.action;
-        if (action === 'start') startCentering(false);
-        if (action === 'records') setState('records');
+        if (current === 'start') startCentering(false);
+        if (current === 'records') setState('records');
+        if (current === 'sensitivity') changeSensitivity(1);
         return;
       }
       highlight('menu-options', menuIndex);
@@ -772,5 +822,6 @@ window.__tiltFlight = {
   get state() { return state; },
   get flight() { return { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z, yaw: flight.yaw, pitch: flight.pitch, roll: flight.roll, speed: flight.speed, boost: flight.boost, time: flight.time }; },
   ceiling: CEILING,
+  get sensitivity() { return sensitivity; },
   buildingCount: buildings.length,
 };

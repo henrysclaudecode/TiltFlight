@@ -43,6 +43,7 @@ long you can last without crashing.
 | Tip the top edge away / toward you | Nose down / nose up |
 | **BOOST** (hold) | Extra speed while the meter lasts (8 s, refills in 5 s) |
 | Recenter | Makes your current grip "level" |
+| Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
 | Escape | "End run?" with Cancel / Confirm (disappears after 3 s) |
 
 Every run starts by centering your phone, followed by a 3-2-1 countdown.
