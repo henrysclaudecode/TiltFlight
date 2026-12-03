@@ -1,8 +1,11 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane through a grey block city, and see how
-long you can last without crashing.
+phone to fly an orange-and-blue plane through a grey block city. Two modes:
+
+- **Free Flight:** see how long you can last without crashing.
+- **Time Trial:** race through 22 rings and a gold finish gate on one of three
+  courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard).
 
 ## What you need
 
@@ -45,11 +48,20 @@ long you can last without crashing.
 | Recenter | Makes your current grip "level" |
 | Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
 | Escape | "End run?" with Cancel / Confirm (disappears after 3 s) |
+| **REWIND** (Time Trial, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
 
 Every run starts by centering your phone, followed by a 3-2-1 countdown.
-Crashing into a building or the ground ends the run. Your best time is shown
-with a crown on the main menu, and the top 10 runs are under Best Records
-(saved in the computer's browser).
+Crashing into a building or the ground ends the run.
+
+**Time Trial:** the clock starts at GO. Fly through the rings in order: the next
+ring glows, the one after is dimmer. Miss one and you have to go back for it
+(or press Rewind) before the next one counts. An arrow at the screen edge points
+to the next ring when it's out of view, and the minimap shows the course ahead.
+Crashing or ending the run saves no time.
+
+The main menu shows your best Free Flight time and your best time on each
+course next to the crown. Best Records has a tab for each (left/right to switch)
+with the top 10, saved in the computer's browser.
 
 ## Troubleshooting
 
@@ -67,7 +79,8 @@ with a crown on the main menu, and the top 10 runs are under Best Records
 ```
 server.js              Web server + Socket.IO relay (HTTP for the screen, HTTPS for the phone)
 public/screen.html     Big-screen game page
-public/screen.js       Game: city, plane, flight model, screens, records (Three.js)
+public/screen.js       Game: plane, flight model, rings, screens, HUD, records (Three.js)
+public/world.js        City layout and the three time-trial courses (no Three.js)
 public/screen.css      Big-screen styles
 public/controller.*    Phone controller page (tilt, buttons, confirm)
 ```

@@ -295,3 +295,28 @@ p { margin: 0; }
 
 #app { position: fixed; inset: 0; }
 body.locked #rotate { display: none !important; }
+
+/* Time trial: Rewind replaces the tilt circle */
+.rewind-btn { display: none; }
+#screen-flight.trial .tilt-view { display: none; }
+#screen-flight.trial .flight-hint { display: none; }
+#screen-flight.trial .rewind-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: min(48vh, 190px);
+  height: min(48vh, 190px);
+  margin-left: 6%;
+  border-radius: 50%;
+  background: #1c6f86;
+  color: #e6fbff;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  flex-shrink: 0;
+  box-shadow: inset 0 -7px 0 rgba(0,0,0,0.25);
+}
+.rewind-icon { font-size: 44px; line-height: 1; }
+#screen-flight.trial .rewind-btn.pressed { transform: scale(0.95); filter: brightness(1.2); }

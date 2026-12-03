@@ -1,6 +1,9 @@
 // Tilt Flight: big-screen game.
 // Free flight through a grey block city, steered by tilting a phone.
 import * as THREE from 'three';
+import {
+  buildCourses, buildCity, seededRandom, RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS,
+} from './world.js';
 
 // ---------------------------------------------------------------------------
 // Tuning (from the PRD; adjust after playtesting)
@@ -30,7 +33,6 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
-const CITY_HALF = 700;            // city spans -700..700 m (1.4 km square)
 const BOUNDARY = 770;             // past this the plane is steered back
 const PLANE_RADIUS = 3.2;         // collision radius, m
 const SPAWN = { x: 0, y: 95, z: 860, yaw: 0 };
@@ -98,95 +100,13 @@ ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
 // ---------------------------------------------------------------------------
-// City: a fixed layout (seeded, so it is identical every run)
+// City and courses: built from world.js (seeded, identical every run)
 // ---------------------------------------------------------------------------
-function seededRandom(seed) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function buildCityLayout() {
-  const rand = seededRandom(20261202);
-  const buildings = [];
-  const BLOCK = 100;          // block pitch (streets on every multiple of 100 m)
-  const LOT = 72;             // buildable square inside a block (28 m streets)
-  const blocks = (CITY_HALF * 2) / BLOCK;
-
-  // Plazas: open blocks with a pair of tall towers and a gap to fly through.
-  const plazas = new Map([
-    ['3,3', 'x'], ['10,4', 'z'], ['6,9', 'x'], ['2,11', 'z'], ['11,11', 'x'], ['7,1', 'z'], ['12,7', 'z'],
-  ]);
-
-  const tallHeight = () => 180 + rand() * 20;           // too tall to fly over
-  const shortHeight = () => 40 + rand() * 110;          // can be cleared near the ceiling
-  const height = () => (rand() < 0.45 ? tallHeight() : shortHeight());
-
-  for (let i = 0; i < blocks; i++) {
-    for (let j = 0; j < blocks; j++) {
-      const cx = -CITY_HALF + BLOCK / 2 + i * BLOCK;
-      const cz = -CITY_HALF + BLOCK / 2 + j * BLOCK;
-      const plaza = plazas.get(`${i},${j}`);
-
-      if (plaza) {
-        // Two slender 220 m towers, 20 m apart.
-        const off = 17;
-        const a = plaza === 'x' ? [cx - off, cz] : [cx, cz - off];
-        const b = plaza === 'x' ? [cx + off, cz] : [cx, cz + off];
-        buildings.push({ x: a[0], z: a[1], w: 14, d: 14, h: 220 });
-        buildings.push({ x: b[0], z: b[1], w: 14, d: 14, h: 220 });
-        continue;
-      }
-
-      const style = rand();
-      if (style < 0.3) {
-        // One big building filling most of the lot.
-        const w = 46 + rand() * 24;
-        const d = 46 + rand() * 24;
-        buildings.push({ x: cx, z: cz, w, d, h: height() });
-      } else if (style < 0.62) {
-        // Two buildings with a narrow alley (14-20 m) between them.
-        const gap = 14 + rand() * 6;
-        const half = (LOT - gap) / 2;
-        const alongX = rand() < 0.5;
-        for (const side of [-1, 1]) {
-          const o = side * (gap / 2 + half / 2);
-          buildings.push(alongX
-            ? { x: cx + o, z: cz, w: half, d: LOT - rand() * 10, h: height() }
-            : { x: cx, z: cz + o, w: LOT - rand() * 10, d: half, h: height() });
-        }
-      } else if (style < 0.9) {
-        // Four buildings around a cross of narrow alleys.
-        const gap = 15 + rand() * 5;
-        const q = (LOT - gap) / 2;
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            if (rand() < 0.12) continue; // occasional open corner
-            buildings.push({
-              x: cx + sx * (gap / 2 + q / 2),
-              z: cz + sz * (gap / 2 + q / 2),
-              w: q - rand() * 6,
-              d: q - rand() * 6,
-              h: height(),
-            });
-          }
-        }
-      } else {
-        // A low wide block: a breather.
-        buildings.push({ x: cx, z: cz, w: 60, d: 60, h: 20 + rand() * 25 });
-      }
-    }
-  }
-  return buildings;
-}
-
-const buildings = buildCityLayout();
-const TALLEST = Math.max(...buildings.map((b) => b.h));
+const courses = buildCourses();
+const buildings = buildCity(courses);
+const TALLEST = Math.max(...buildings.filter((b) => !b.gateTower).map((b) => b.h));
 const CEILING = TALLEST * 0.8;
+const rand99 = seededRandom(99);
 
 (function addBuildings() {
   const geo = new THREE.BoxGeometry(1, 1, 1);
@@ -195,12 +115,11 @@ const CEILING = TALLEST * 0.8;
   const mesh = new THREE.InstancedMesh(geo, mat, buildings.length);
   const m = new THREE.Matrix4();
   const color = new THREE.Color();
-  const rand = seededRandom(99);
   buildings.forEach((b, i) => {
     m.makeScale(b.w, b.h, b.d);
     m.setPosition(b.x, 0, b.z);
     mesh.setMatrixAt(i, m);
-    const shade = 0.62 + rand() * 0.16;
+    const shade = 0.62 + rand99() * 0.16;
     color.setRGB(shade, shade, shade * 1.02);
     mesh.setColorAt(i, color);
   });
@@ -328,10 +247,11 @@ const flight = {
 };
 
 const input = { roll: 0, pitch: 0, boost: false };
+const prevPos = new THREE.Vector3();
 
-function resetFlight() {
-  flight.pos.set(SPAWN.x, SPAWN.y, SPAWN.z);
-  flight.yaw = SPAWN.yaw;
+function resetFlight(spawn = SPAWN) {
+  flight.pos.set(spawn.x, spawn.y, spawn.z);
+  flight.yaw = spawn.yaw;
   flight.pitch = 0;
   flight.roll = 0;
   flight.speed = CRUISE_SPEED;
@@ -393,7 +313,7 @@ function stepFlight(dt) {
 
   // Boundary: steer back toward the city centre.
   const outside = Math.abs(flight.pos.x) > BOUNDARY || Math.abs(flight.pos.z) > BOUNDARY;
-  if (outside && !(flight.time < 6 && flight.pos.z > 0 && Math.abs(flight.yaw) < 0.4)) {
+  if (outside && !(gameMode === 'free' && flight.time < 6 && flight.pos.z > 0 && Math.abs(flight.yaw) < 0.4)) {
     const towardCentre = Math.atan2(flight.pos.x, flight.pos.z);
     const diff = wrapAngle(towardCentre - flight.yaw);
     rollTarget = clamp(-diff / DEG * 1.5, -MAX_BANK, MAX_BANK) * DEG;
@@ -431,9 +351,12 @@ function stepFlight(dt) {
   flight.speed += (targetSpeed - flight.speed) * (1 - Math.exp(-(wantsBoost ? 2.5 : 1.2) * dt));
 
   // Move.
+  prevPos.copy(flight.pos);
   forwardVector(flight.yaw, flight.pitch, flight.vel).multiplyScalar(flight.speed);
   flight.pos.addScaledVector(flight.vel, dt);
   if (flight.pos.y > CEILING) flight.pos.y = CEILING;
+  if (gameMode === 'trial') checkRing(prevPos, flight.pos);
+  if (state !== 'flight') return; // finished through the gate
 
   flight.time += dt;
 
@@ -483,26 +406,103 @@ function orbitCamera(dt) {
 }
 
 // ---------------------------------------------------------------------------
+// Time trial rings
+// ---------------------------------------------------------------------------
+const RING_COLOR = 0x3de8ff;
+const GATE_COLOR = 0xffc23a;
+const ringGroups = new Map(); // course id -> { group, meshes }
+(function buildRings() {
+  const ringGeo = new THREE.TorusGeometry(RING_RADIUS, 0.75, 10, 48);
+  const gateGeo = new THREE.TorusGeometry(GATE_RADIUS, 1.3, 12, 56);
+  courses.forEach((c) => {
+    const group = new THREE.Group();
+    group.visible = false;
+    const meshes = c.rings.map((r) => {
+      const mat = new THREE.MeshBasicMaterial({ color: r.gate ? GATE_COLOR : RING_COLOR, transparent: true, fog: false });
+      const mesh = new THREE.Mesh(r.gate ? gateGeo : ringGeo, mat);
+      mesh.position.set(r.pos.x, r.pos.y, r.pos.z);
+      mesh.lookAt(r.pos.x + r.normal.x, r.pos.y + r.normal.y, r.pos.z + r.normal.z);
+      group.add(mesh);
+      return mesh;
+    });
+    scene.add(group);
+    ringGroups.set(c.id, { group, meshes });
+  });
+})();
+
+let gameMode = 'free';   // 'free' | 'trial'
+let course = null;       // the course being flown in a trial
+let ringIndex = 0;       // the ring that counts next
+let rewinds = 0;
+
+function showRings() {
+  ringGroups.forEach(({ group, meshes }, id) => {
+    group.visible = gameMode === 'trial' && course && course.id === id;
+    if (!group.visible) return;
+    meshes.forEach((m, i) => {
+      m.visible = i >= ringIndex;
+      m.material.opacity = i === ringIndex ? 1 : (i === ringIndex + 1 ? 0.5 : 0.16);
+      m.scale.setScalar(1);
+    });
+  });
+}
+
+// Passing = crossing the ring's plane, forwards, close enough to its centre.
+const crossPoint = new THREE.Vector3();
+function checkRing(a, b) {
+  const r = course.rings[ringIndex];
+  if (!r) return;
+  const n = r.normal;
+  const d0 = (a.x - r.pos.x) * n.x + (a.y - r.pos.y) * n.y + (a.z - r.pos.z) * n.z;
+  const d1 = (b.x - r.pos.x) * n.x + (b.y - r.pos.y) * n.y + (b.z - r.pos.z) * n.z;
+  if (!(d0 < 0 && d1 >= 0)) return;
+  crossPoint.copy(a).lerp(b, d0 / (d0 - d1));
+  const dist = Math.hypot(crossPoint.x - r.pos.x, crossPoint.y - r.pos.y, crossPoint.z - r.pos.z);
+  if (dist > (r.gate ? GATE_HIT_RADIUS : RING_HIT_RADIUS)) return;
+  ringIndex++;
+  if (r.gate) {
+    finishTrial();
+    return;
+  }
+  socket.emit('vibrate', [35]);
+  showRings();
+  pulseCounter();
+}
+
+// Rewind target: the last ring passed (or the start), pointing along the course.
+function rewindPoint() {
+  if (ringIndex === 0) return course.spawn;
+  const r = course.rings[ringIndex - 1];
+  const t = course.path.tangentAt(r.s);
+  return { x: r.pos.x, y: r.pos.y, z: r.pos.z, yaw: Math.atan2(-t.x, -t.z) };
+}
+
+// ---------------------------------------------------------------------------
 // Records (saved in this browser)
 // ---------------------------------------------------------------------------
-function loadRecords() {
+const trialKey = (id) => `tiltflight.trial.${id}.v1`;
+
+function loadList(key) {
   try {
-    const list = JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]');
+    const list = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(list) ? list.filter((r) => typeof r.t === 'number') : [];
   } catch (_) {
     return [];
   }
 }
+const loadRecords = () => loadList(RECORDS_KEY);
+const loadTrial = (id) => loadList(trialKey(id));
 
-function saveRun(t) {
-  const list = loadRecords();
-  const previousBest = list.length ? list[0].t : 0;
+// Free flight: longest first. Time trial: fastest first. Top 10 kept.
+function saveTo(key, t, longestFirst) {
+  const list = loadList(key);
+  const isBest = !list.length || (longestFirst ? t > list[0].t : t < list[0].t);
   list.push({ t, date: new Date().toISOString() });
-  list.sort((a, b) => b.t - a.t);
+  list.sort((a, b) => (longestFirst ? b.t - a.t : a.t - b.t));
   try {
-    localStorage.setItem(RECORDS_KEY, JSON.stringify(list.slice(0, 10)));
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 10)));
   } catch (_) { /* storage blocked: the run still shows */ }
-  return t > previousBest;
+  return isBest;
 }
 
 function loadSensitivity() {
@@ -530,25 +530,29 @@ function formatTime(sec) {
 // ---------------------------------------------------------------------------
 // Screens / state machine
 // ---------------------------------------------------------------------------
-// title -> menu -> center -> countdown -> flight -> over -> (center | menu)
-//                  menu -> records -> menu ; any flight state -> paused on disconnect
+// title -> menu -> (courses ->) center -> countdown -> flight -> over
+// flight -> rewinding -> flight (time trial) ; menu -> records -> menu
+// any run state -> paused on disconnect
 let state = 'boot';
 let controllerConnected = false;
 let resumeAfterCenter = false;  // reconnect mid-run: center again, then continue
 let pausedFrom = null;
 let menuIndex = 0;
+let courseIndex = 0;
+let recordsTab = 0;
 let overIndex = 0;
 let countdownTimer = null;
 let crashTimer = null;
 
-const panels = ['ui-title', 'ui-menu', 'ui-records', 'ui-center', 'ui-over', 'ui-paused'];
+const panels = ['ui-title', 'ui-menu', 'ui-courses', 'ui-records', 'ui-center', 'ui-over', 'ui-paused'];
+const RUN_VIEW_STATES = ['countdown', 'flight', 'crashing', 'rewinding'];
 
 function controllerMode(s) {
   switch (s) {
-    case 'menu': case 'records': case 'over': return 'menu';
+    case 'menu': case 'courses': case 'records': case 'over': return 'menu';
     case 'center': return 'center';
-    case 'countdown': case 'crashing': return 'wait';
-    case 'flight': return 'flight';
+    case 'countdown': case 'crashing': case 'rewinding': return 'wait';
+    case 'flight': return gameMode === 'trial' ? 'trial' : 'flight';
     default: return null;
   }
 }
@@ -556,17 +560,27 @@ function controllerMode(s) {
 function setState(next) {
   state = next;
   const visible = {
-    title: 'ui-title', menu: 'ui-menu', records: 'ui-records', center: 'ui-center', over: 'ui-over', paused: 'ui-paused',
+    title: 'ui-title', menu: 'ui-menu', courses: 'ui-courses', records: 'ui-records',
+    center: 'ui-center', over: 'ui-over', paused: 'ui-paused',
   }[next];
   panels.forEach((id) => $(id).classList.toggle('hidden', id !== visible));
-  $('hud').classList.toggle('hidden', !['countdown', 'flight', 'crashing', 'paused'].includes(next) || (next === 'paused' && !resumeAfterCenter));
-  if (next !== 'countdown') $('ui-countdown').classList.add('hidden');
+  const hudOn = RUN_VIEW_STATES.includes(next) || (next === 'paused' && resumeAfterCenter);
+  $('hud').classList.toggle('hidden', !hudOn);
+  $('hud').classList.toggle('trial', gameMode === 'trial');
+  if (next !== 'countdown' && next !== 'rewinding') $('ui-countdown').classList.add('hidden');
 
   if (next === 'menu') renderMenu();
+  if (next === 'courses') renderCourses();
   if (next === 'records') renderRecords();
   if (next === 'over') renderOver();
   if (next === 'center') {
+    $('center-course').textContent = gameMode === 'trial' ? `${course.name} · ${course.difficulty}` : 'Free Flight';
     $('center-resume-note').textContent = resumeAfterCenter ? 'Your run is paused and will continue after the countdown.' : '';
+  }
+  if (['menu', 'courses', 'records', 'title'].includes(next)) {
+    gameMode = 'free';
+    course = null;
+    showRings();
   }
   sendMode();
 }
@@ -576,19 +590,64 @@ function sendMode() {
   if (controllerConnected && mode) socket.emit('mode', mode);
 }
 
+function bestFree() {
+  const r = loadRecords();
+  return r.length ? formatTime(r[0].t) : '—';
+}
+function bestTrial(id) {
+  const r = loadTrial(id);
+  return r.length ? formatTime(r[0].t) : '—';
+}
+
 function renderMenu() {
-  const records = loadRecords();
-  $('menu-best').textContent = records.length ? formatTime(records[0].t) : 'No runs yet';
+  const grid = $('best-grid');
+  grid.innerHTML = '';
+  const items = [['Free Flight', bestFree()], ...courses.map((c) => [c.name, bestTrial(c.id)])];
+  items.forEach(([label, value]) => {
+    const div = document.createElement('div');
+    div.className = 'best-item';
+    div.innerHTML = `<div class="best-label">${label}</div><div class="best-value">${value}</div>`;
+    grid.appendChild(div);
+  });
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
   highlight('menu-options', menuIndex);
 }
 
+function renderCourses() {
+  const list = $('course-options');
+  list.innerHTML = '';
+  courses.forEach((c) => {
+    const li = document.createElement('li');
+    li.className = 'course';
+    li.innerHTML = `<span class="course-name">${c.name}</span>`
+      + `<span class="difficulty ${c.difficulty.toLowerCase()}">${c.difficulty}</span>`
+      + `<span class="course-best">${bestTrial(c.id)}</span>`;
+    list.appendChild(li);
+  });
+  const back = document.createElement('li');
+  back.textContent = 'Back';
+  list.appendChild(back);
+  highlight('course-options', courseIndex);
+}
+
+const recordTabs = () => [{ id: 'free', name: 'Free Flight' }, ...courses.map((c) => ({ id: c.id, name: c.name }))];
+
 function renderRecords() {
+  const tabs = recordTabs();
+  const tabRow = $('records-tabs');
+  tabRow.innerHTML = '';
+  tabs.forEach((t, i) => {
+    const span = document.createElement('span');
+    span.className = `tab${i === recordsTab ? ' active' : ''}`;
+    span.textContent = t.name;
+    tabRow.appendChild(span);
+  });
+  const tab = tabs[recordsTab];
+  const records = tab.id === 'free' ? loadRecords() : loadTrial(tab.id);
   const list = $('records-list');
-  const records = loadRecords();
   list.innerHTML = '';
   if (!records.length) {
-    list.innerHTML = '<li class="empty">No runs yet. Go fly!</li>';
+    list.innerHTML = `<li class="empty">${tab.id === 'free' ? 'No runs yet. Go fly!' : 'No finished runs yet.'}</li>`;
     return;
   }
   records.forEach((r, i) => {
@@ -601,11 +660,22 @@ function renderRecords() {
   });
 }
 
-let lastRun = { time: 0, crashed: false, best: false };
+let lastRun = { time: 0, crashed: false, finished: false, best: false, rewinds: 0 };
 function renderOver() {
-  $('over-title').textContent = lastRun.crashed ? 'Crashed!' : 'Run ended';
+  const trial = gameMode === 'trial';
+  let title = lastRun.crashed ? 'Crashed!' : 'Run ended';
+  if (lastRun.finished) title = 'Finished!';
+  $('over-title').textContent = title;
+  $('over-course').textContent = trial ? course.name : '';
   $('over-time').textContent = formatTime(lastRun.time);
+  $('over-time').classList.toggle('void', trial && !lastRun.finished);
+  $('over-note').textContent = trial && !lastRun.finished ? 'No time saved' : '';
   $('over-best').classList.toggle('hidden', !lastRun.best);
+  $('over-rewinds').textContent = trial && lastRun.finished ? `Rewinds: ${lastRun.rewinds}` : '';
+  const options = trial
+    ? [['retry', 'Retry'], ['courses', 'Choose course'], ['menu', 'Main menu']]
+    : [['again', 'Respawn / Fly again'], ['menu', 'Main menu']];
+  $('over-options').innerHTML = options.map(([a, t]) => `<li data-action="${a}">${t}</li>`).join('');
   highlight('over-options', overIndex);
 }
 
@@ -615,12 +685,31 @@ function highlight(listId, index) {
 
 function startCentering(resume) {
   resumeAfterCenter = resume;
-  if (!resume) resetFlight();
+  if (!resume) {
+    ringIndex = 0;
+    rewinds = 0;
+    resetFlight(gameMode === 'trial' ? course.spawn : SPAWN);
+    showRings();
+  }
   setState('center');
 }
 
-function startCountdown() {
-  setState('countdown');
+function startFree() {
+  gameMode = 'free';
+  course = null;
+  startCentering(false);
+}
+
+function startTrial(c) {
+  gameMode = 'trial';
+  course = c;
+  startCentering(false);
+}
+
+// 3-2-1-GO. `kind` is 'countdown' (start / resume) or 'rewinding'.
+function startCountdown(kind = 'countdown') {
+  clearTimeout(countdownTimer);
+  setState(kind);
   const el = $('ui-countdown');
   const steps = ['3', '2', '1', 'GO!'];
   let i = 0;
@@ -642,9 +731,35 @@ function startCountdown() {
   tick();
 }
 
+// Back to the last ring passed. The clock keeps running; boost is unchanged.
+function rewind() {
+  const p = rewindPoint();
+  const boost = flight.boost;
+  const locked = flight.boostLocked;
+  const time = flight.time;
+  resetFlight(p);
+  flight.boost = boost;
+  flight.boostLocked = locked;
+  flight.time = time;
+  rewinds++;
+  showRings();
+  startCountdown('rewinding');
+}
+
 function endRun(crashed) {
-  lastRun = { time: flight.time, crashed, best: saveRun(flight.time) };
+  if (gameMode === 'trial') {
+    lastRun = { time: flight.time, crashed, finished: false, best: false, rewinds };
+  } else {
+    lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true), rewinds: 0 };
+  }
   overIndex = 0;
+}
+
+function finishTrial() {
+  socket.emit('vibrate', [80, 60, 80, 60, 200]);
+  lastRun = { time: flight.time, crashed: false, finished: true, best: saveTo(trialKey(course.id), flight.time, false), rewinds };
+  overIndex = 0;
+  setState('over');
 }
 
 function crash() {
@@ -657,29 +772,51 @@ function crash() {
   crashTimer = setTimeout(() => setState('over'), 1600);
 }
 
+function moveIndex(name, index, count) {
+  if (name === 'up' || name === 'left') return (index + count - 1) % count;
+  if (name === 'down' || name === 'right') return (index + 1) % count;
+  return index;
+}
+
 function onButton(name) {
   switch (state) {
     case 'menu': {
-      const count = $('menu-options').children.length;
-      const current = $('menu-options').children[menuIndex].dataset.action;
+      const items = $('menu-options').children;
+      const current = items[menuIndex].dataset.action;
       if (current === 'sensitivity' && (name === 'left' || name === 'right')) {
         changeSensitivity(name === 'left' ? -1 : 1);
         return;
       }
-      if (name === 'up' || name === 'left') menuIndex = (menuIndex + count - 1) % count;
-      if (name === 'down' || name === 'right') menuIndex = (menuIndex + 1) % count;
       if (name === 'ok') {
-        if (current === 'start') startCentering(false);
-        if (current === 'records') setState('records');
+        if (current === 'free') startFree();
+        if (current === 'trial') { courseIndex = 0; setState('courses'); }
+        if (current === 'records') { recordsTab = 0; setState('records'); }
         if (current === 'sensitivity') changeSensitivity(1);
         return;
       }
+      menuIndex = moveIndex(name, menuIndex, items.length);
       highlight('menu-options', menuIndex);
       break;
     }
-    case 'records':
-      if (name === 'ok') setState('menu');
+    case 'courses': {
+      const count = courses.length + 1;
+      if (name === 'ok') {
+        if (courseIndex < courses.length) startTrial(courses[courseIndex]);
+        else setState('menu');
+        return;
+      }
+      if (name === 'up' || name === 'down') courseIndex = moveIndex(name, courseIndex, count);
+      highlight('course-options', courseIndex);
       break;
+    }
+    case 'records': {
+      const count = recordTabs().length;
+      if (name === 'left') recordsTab = (recordsTab + count - 1) % count;
+      if (name === 'right') recordsTab = (recordsTab + 1) % count;
+      if (name === 'ok') { setState('menu'); return; }
+      renderRecords();
+      break;
+    }
     case 'center':
       if (name === 'ok') startCountdown();
       break;
@@ -688,17 +825,19 @@ function onButton(name) {
         endRun(false);
         setState('over');
       }
+      if (name === 'rewind' && gameMode === 'trial') rewind();
       break;
     case 'over': {
-      const count = $('over-options').children.length;
-      if (name === 'up' || name === 'left') overIndex = (overIndex + count - 1) % count;
-      if (name === 'down' || name === 'right') overIndex = (overIndex + 1) % count;
+      const items = $('over-options').children;
       if (name === 'ok') {
-        const action = $('over-options').children[overIndex].dataset.action;
-        if (action === 'again') startCentering(false);
+        const action = items[overIndex].dataset.action;
+        if (action === 'again') startFree();
+        if (action === 'retry') startTrial(course);
+        if (action === 'courses') { courseIndex = Math.max(0, courses.indexOf(course)); setState('courses'); }
         if (action === 'menu') { menuIndex = 0; setState('menu'); }
         return;
       }
+      overIndex = moveIndex(name, overIndex, items.length);
       highlight('over-options', overIndex);
       break;
     }
@@ -723,7 +862,7 @@ function onControllerStatus(connected) {
     }
   } else if (!connected && wasConnected) {
     clearTimeout(countdownTimer);
-    if (['flight', 'countdown'].includes(state) || (state === 'center' && resumeAfterCenter)) {
+    if (['flight', 'countdown', 'rewinding'].includes(state) || (state === 'center' && resumeAfterCenter)) {
       pausedFrom = 'run';
       resumeAfterCenter = true;
       setState('paused');
@@ -732,18 +871,27 @@ function onControllerStatus(connected) {
       pausedFrom = 'over';
       setState('paused');
     } else {
-      pausedFrom = state === 'center' ? 'menu' : state;
+      pausedFrom = state === 'center' ? (gameMode === 'trial' ? 'courses' : 'menu') : state;
       setState('paused');
     }
   }
 }
 
 // ---------------------------------------------------------------------------
-// HUD
+// HUD: time, speed, altitude, boost; in a trial also rings, arrow and minimap
 // ---------------------------------------------------------------------------
 const hud = {
   time: $('hud-time'), speed: $('hud-speed'), alt: $('hud-alt'), boost: $('boost-fill'), notice: $('hud-notice'),
+  rings: $('hud-rings'), ringsBox: $('hud-rings-box'), arrow: $('ring-arrow'), map: $('minimap'),
 };
+const mapCtx = hud.map.getContext('2d');
+
+function pulseCounter() {
+  hud.ringsBox.classList.remove('bump');
+  void hud.ringsBox.offsetWidth;
+  hud.ringsBox.classList.add('bump');
+}
+
 function updateHud() {
   hud.time.textContent = formatTime(flight.time);
   hud.speed.textContent = Math.round(flight.speed * 3.6);
@@ -757,6 +905,84 @@ function updateHud() {
     hud.notice.textContent = n.text;
     hud.notice.classList.toggle('info', !!n.info);
   }
+  if (gameMode === 'trial' && course) {
+    const total = course.rings.length;
+    hud.rings.textContent = `${Math.min(ringIndex + 1, total)} / ${total}`;
+    updateArrow();
+    drawMinimap();
+  }
+}
+
+// Arrow at the screen edge when the next ring is out of view.
+const projected = new THREE.Vector3();
+function updateArrow() {
+  const r = course.rings[ringIndex];
+  if (!r || state !== 'flight') { hud.arrow.classList.add('hidden'); return; }
+  projected.set(r.pos.x, r.pos.y, r.pos.z).project(camera);
+  let { x, y } = projected;
+  const behind = projected.z > 1;
+  if (behind) { x = -x; y = -Math.abs(y) - 1; } // behind you: point from the bottom edge
+  if (!behind && Math.abs(x) < 0.92 && Math.abs(y) < 0.88) { hud.arrow.classList.add('hidden'); return; }
+  hud.arrow.classList.remove('hidden');
+  const ang = Math.atan2(y, x);
+  // Push the point out to an ellipse just inside the screen edge.
+  const ex = Math.cos(ang) * 0.86;
+  const ey = Math.sin(ang) * 0.8;
+  const sx = (ex * 0.5 + 0.5) * window.innerWidth;
+  const sy = (-ey * 0.5 + 0.5) * window.innerHeight;
+  hud.arrow.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%) rotate(${-ang}rad)`;
+}
+
+// Heading-up minimap centred on the plane.
+const MAP_RANGE = 420; // metres from the plane to the map edge
+function drawMinimap() {
+  const c = hud.map;
+  const size = c.clientWidth;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (c.width !== Math.round(size * dpr)) { c.width = c.height = Math.round(size * dpr); }
+  const g = mapCtx;
+  const R = size / 2;
+  const k = R / MAP_RANGE;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, size, size);
+  g.save();
+  g.beginPath();
+  g.arc(R, R, R - 1, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(20, 24, 31, 0.72)';
+  g.fill();
+  g.clip();
+  // World -> map: translate to the plane, rotate so forward (yaw) points up.
+  g.translate(R, R);
+  g.rotate(flight.yaw);
+  g.scale(k, k);
+  g.translate(-flight.pos.x, -flight.pos.z);
+  const samples = course.path.samples;
+  g.beginPath();
+  for (let i = 0; i < samples.length; i += 6) {
+    const p = samples[i];
+    if (i === 0) g.moveTo(p.x, p.z); else g.lineTo(p.x, p.z);
+  }
+  g.closePath();
+  g.lineWidth = 7 / k;
+  g.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  g.stroke();
+  course.rings.forEach((r, i) => {
+    if (i < ringIndex) return;
+    g.beginPath();
+    g.arc(r.pos.x, r.pos.z, (i === ringIndex ? 7 : 4) / k, 0, Math.PI * 2);
+    g.fillStyle = r.gate ? '#ffc23a' : (i === ringIndex ? '#3de8ff' : 'rgba(61, 232, 255, 0.45)');
+    g.fill();
+  });
+  g.restore();
+  // The plane: always in the middle, pointing up.
+  g.beginPath();
+  g.moveTo(R, R - 9);
+  g.lineTo(R + 6, R + 7);
+  g.lineTo(R, R + 3);
+  g.lineTo(R - 6, R + 7);
+  g.closePath();
+  g.fillStyle = '#ff7a1a';
+  g.fill();
 }
 
 // ---------------------------------------------------------------------------
@@ -796,21 +1022,33 @@ function frame() {
     stepFlight(dt);
     syncPlane();
     placeChaseCamera(false, dt);
+  } else if (state === 'rewinding') {
+    flight.time += dt; // the clock keeps running while rewinding
+    syncPlane();
+    placeChaseCamera(true);
   } else if (state === 'countdown' || state === 'crashing' || (state === 'paused' && resumeAfterCenter)
              || (state === 'center' && resumeAfterCenter)) {
     syncPlane();
     placeChaseCamera(false, dt);
   } else if (state === 'center') {
-    placeChaseCamera(false, dt);
+    syncPlane();
+    placeChaseCamera(true);
   } else if (state === 'over') {
     orbitCamera(dt * 0.6);
   } else {
     orbitCamera(dt);
   }
 
+  // The next ring gently pulses.
+  if (gameMode === 'trial' && course && course.rings[ringIndex]) {
+    const m = ringGroups.get(course.id).meshes[ringIndex];
+    m.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.06);
+  }
+
   if (plane.visible && state !== 'paused') plane.userData.prop.rotation.z += dt * (flight.boosting ? 60 : 38);
   updateDebris(dt);
-  if (state === 'flight' || state === 'countdown' || state === 'crashing') updateHud();
+  if (RUN_VIEW_STATES.includes(state)) updateHud();
+  if (state !== 'flight') hud.arrow.classList.add('hidden');
 
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
@@ -825,4 +1063,8 @@ window.__tiltFlight = {
   get sensitivity() { return sensitivity; },
   get input() { return { ...input }; },
   buildingCount: buildings.length,
+  get trial() { return { mode: gameMode, course: course && course.id, ringIndex, rewinds, total: course ? course.rings.length : 0 }; },
+  courses: courses.map((c) => ({ id: c.id, rings: c.rings.map((r) => ({ pos: r.pos, normal: r.normal, gate: r.gate })) })),
+  // Test only: place the plane (used to check ring detection without flying).
+  teleport(x, y, z, yaw) { flight.pos.set(x, y, z); flight.yaw = yaw; flight.pitch = 0; flight.roll = 0; },
 };

@@ -25,6 +25,9 @@
       <div class="boost-track"><div id="boost-fill"></div></div>
     </div>
     <div id="hud-notice" class="notice hidden"></div>
+    <div id="hud-rings-box" class="hud-rings trial-only"><span class="label">Ring</span><span id="hud-rings">1 / 22</span></div>
+    <canvas id="minimap" class="minimap trial-only"></canvas>
+    <div id="ring-arrow" class="ring-arrow hidden"></div>
   </div>
 
   <!-- Title: waiting for a phone -->
@@ -57,14 +60,12 @@
           <circle cx="60" cy="14" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
           <rect x="10" y="36" width="44" height="6" fill="#d99a12"/>
         </svg>
-        <div>
-          <div class="best-label">Best time</div>
-          <div class="best-value" id="menu-best">&mdash;</div>
-        </div>
+        <div class="best-grid" id="best-grid"></div>
       </div>
       <h1 class="logo small">Tilt<span>Flight</span></h1>
       <ul class="options" id="menu-options">
-        <li data-action="start">Start Flight</li>
+        <li data-action="free">Free Flight</li>
+        <li data-action="trial">Time Trial</li>
         <li data-action="records">Best Records</li>
         <li data-action="sensitivity" class="setting">Turn sensitivity <span class="setting-value"><span class="arrow">&#9664;</span><span id="menu-sensitivity">Medium</span><span class="arrow">&#9654;</span></span></li>
       </ul>
@@ -72,12 +73,23 @@
     </div>
   </section>
 
+  <!-- Time trial: choose a course -->
+  <section id="ui-courses" class="panel-screen hidden">
+    <div class="card courses-card">
+      <h2>Time Trial</h2>
+      <p class="help">Fly through every ring in order, then the gold gate. One lap.</p>
+      <ul class="options courses" id="course-options"></ul>
+    </div>
+  </section>
+
   <!-- Best records -->
   <section id="ui-records" class="panel-screen hidden">
     <div class="card records-card">
       <h2>Best Records</h2>
+      <div class="tabs" id="records-tabs"></div>
       <ol id="records-list" class="records"></ol>
       <ul class="options"><li class="selected">Back</li></ul>
+      <p class="help">&#9664; &#9654; switch tabs &middot; OK to go back</p>
     </div>
   </section>
 
@@ -85,6 +97,7 @@
   <section id="ui-center" class="panel-screen hidden">
     <div class="card center-card">
       <div class="phone-icon"></div>
+      <div class="center-course" id="center-course"></div>
       <h2>Center your phone</h2>
       <p>Hold your phone in a comfortable flying position and press <b>OK</b>.</p>
       <p class="help" id="center-resume-note"></p>
@@ -97,13 +110,13 @@
   <!-- Run over -->
   <section id="ui-over" class="panel-screen hidden">
     <div class="card over-card">
+      <div class="center-course" id="over-course"></div>
       <h2 id="over-title">Crashed!</h2>
       <div class="over-time" id="over-time">0:00.0</div>
+      <div class="over-note" id="over-note"></div>
       <div class="new-best hidden" id="over-best">New best!</div>
-      <ul class="options" id="over-options">
-        <li data-action="again">Respawn / Fly again</li>
-        <li data-action="menu">Main menu</li>
-      </ul>
+      <div class="over-note" id="over-rewinds"></div>
+      <ul class="options" id="over-options"></ul>
     </div>
   </section>
 

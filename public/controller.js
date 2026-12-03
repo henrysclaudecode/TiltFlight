@@ -9,7 +9,7 @@
   const CONFIRM_TIMEOUT_MS = 3000;
 
   let socket = null;
-  let mode = null;            // 'menu' | 'center' | 'wait' | 'flight'
+  let mode = null;            // 'menu' | 'center' | 'wait' | 'flight' | 'trial'
   let latestUp = null;        // latest "up" direction in the phone's own axes
   let calib = null;           // { angle, a, e }: the "level" grip and the screen direction locked with it
   let boosting = false;
@@ -90,7 +90,8 @@
 
   // If the page auto-rotates during a run, rotate the controller back so the
   // buttons stay exactly where your thumbs are.
-  const LOCKED_MODES = ['flight', 'wait'];
+  const LOCKED_MODES = ['flight', 'trial', 'wait'];
+  const FLYING_MODES = ['flight', 'trial'];
   function applyLayoutLock() {
     const app = $('app');
     const active = !!calib && LOCKED_MODES.includes(mode);
@@ -118,7 +119,7 @@
     const now = performance.now();
     const { roll, pitch } = currentTilt();
     if (mode === 'flight') updateHorizon(roll, pitch);
-    if (!socket || !socket.connected || mode !== 'flight') return;
+    if (!socket || !socket.connected || !FLYING_MODES.includes(mode)) return;
     if (!force && now - lastSend < SEND_INTERVAL_MS) return;
     lastSend = now;
     socket.volatile.emit('input', [Math.round(roll * 10) / 10, Math.round(pitch * 10) / 10, boosting ? 1 : 0]);
@@ -138,7 +139,7 @@
   }
 
   // Keep sending while boost is held, even if the phone is perfectly still.
-  setInterval(() => { if (mode === 'flight') sendTilt(true); }, 50);
+  setInterval(() => { if (FLYING_MODES.includes(mode)) sendTilt(true); }, 50);
 
   // ---------------------------------------------------------------------
   // Screens
@@ -149,11 +150,14 @@
 
   function setMode(m) {
     mode = m;
-    if (m !== 'flight') {
+    if (!FLYING_MODES.includes(m)) {
       setBoost(false);
       hideConfirm();
     }
-    if (m === 'menu' || m === 'center' || m === 'wait' || m === 'flight') show(m);
+    // Time trial: same flight controls, with Rewind in place of the tilt circle.
+    $('screen-flight').classList.toggle('trial', m === 'trial');
+    if (m === 'menu' || m === 'center' || m === 'wait') show(m);
+    if (FLYING_MODES.includes(m)) show('flight');
     if (m === 'wait') $('wait-text').textContent = 'Get ready…';
     applyLayoutLock();
   }
@@ -196,6 +200,11 @@
   press($('center-ok'), () => {
     calibrate(screenAngle());
     emitBtn('ok');
+  });
+
+  press($('rewind-btn'), () => {
+    hideConfirm();
+    emitBtn('rewind');
   });
 
   press($('recenter-btn'), () => {
