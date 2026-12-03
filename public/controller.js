@@ -10,8 +10,8 @@
 
   let socket = null;
   let mode = null;            // 'menu' | 'center' | 'wait' | 'flight'
-  let latest = null;          // { a, e } latest orientation (radians)
-  let calib = null;           // { a, e } the "level" grip
+  let latestUp = null;        // latest "up" direction in the phone's own axes
+  let calib = null;           // { angle, a, e }: the "level" grip and the screen direction locked with it
   let boosting = false;
   let lastSend = 0;
   let wakeLock = null;
@@ -38,8 +38,8 @@
 
   // Convert from phone axes to the axes of the screen as the user sees it
   // (x = right, y = up, z = out of the screen).
-  function toScreenAxes([x, y, z]) {
-    switch (screenAngle()) {
+  function toScreenAxes([x, y, z], angle) {
+    switch (angle) {
       case 90: return [-y, x, z];
       case 180: return [-x, -y, z];
       case 270: return [y, -x, z];
@@ -53,26 +53,66 @@
     return rad;
   }
 
+  // Steering-wheel angle (a) and how much the screen faces the sky (e), measured
+  // against a FIXED screen direction. The direction is locked when the phone is
+  // centered, so the browser auto-rotating to portrait mid-turn can't change it.
+  function anglesFor(up, angle) {
+    const [sx, sy, sz] = toScreenAxes(up, angle);
+    const len = Math.hypot(sx, sy, sz) || 1;
+    return {
+      a: Math.atan2(sx, sy),
+      e: Math.asin(Math.max(-1, Math.min(1, sz / len))),
+    };
+  }
+
+  function calibrate(angle) {
+    if (!latestUp) return;
+    calib = { angle, ...anglesFor(latestUp, angle) };
+    applyLayoutLock();
+  }
+
   function onOrientation(ev) {
     if (ev.beta == null || ev.gamma == null) return;
-    const [sx, sy, sz] = toScreenAxes(upVectorDevice(ev.beta, ev.gamma));
-    const len = Math.hypot(sx, sy, sz) || 1;
-    latest = {
-      a: Math.atan2(sx, sy),                              // rotation in the screen plane (steering wheel)
-      e: Math.asin(Math.max(-1, Math.min(1, sz / len))),  // how much the screen faces the sky
-    };
-    if (!calib) calib = { ...latest };
+    latestUp = upVectorDevice(ev.beta, ev.gamma);
+    if (!calib) calibrate(screenAngle());
     $('tilt-warning').classList.add('hidden');
     sendTilt();
   }
 
   // Roll: positive = steering right. Pitch: positive = nose up (top edge toward you).
   function currentTilt() {
-    if (!latest || !calib) return { roll: 0, pitch: 0 };
-    const roll = -wrapAngle(latest.a - calib.a) * 180 / Math.PI;
-    const pitch = -(latest.e - calib.e) * 180 / Math.PI;
+    if (!latestUp || !calib) return { roll: 0, pitch: 0 };
+    const cur = anglesFor(latestUp, calib.angle);
+    const roll = -wrapAngle(cur.a - calib.a) * 180 / Math.PI;
+    const pitch = -(cur.e - calib.e) * 180 / Math.PI;
     return { roll, pitch };
   }
+
+  // If the page auto-rotates during a run, rotate the controller back so the
+  // buttons stay exactly where your thumbs are.
+  const LOCKED_MODES = ['flight', 'wait'];
+  function applyLayoutLock() {
+    const app = $('app');
+    const active = !!calib && LOCKED_MODES.includes(mode);
+    document.body.classList.toggle('locked', active);
+    let r = active ? ((calib.angle - screenAngle()) % 360 + 540) % 360 - 180 : 0;
+    if (r === -180) r = 180;
+    if (!r) {
+      app.style.cssText = '';
+      return;
+    }
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const swap = Math.abs(r) === 90;
+    const w = swap ? H : W;
+    const h = swap ? W : H;
+    app.style.cssText = `position:fixed;width:${w}px;height:${h}px;left:${(W - w) / 2}px;top:${(H - h) / 2}px;`
+      + `right:auto;bottom:auto;transform:rotate(${r}deg);`;
+  }
+  const relayout = () => { applyLayoutLock(); setTimeout(applyLayoutLock, 250); };
+  window.addEventListener('resize', relayout);
+  window.addEventListener('orientationchange', relayout);
+  if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', relayout);
 
   function sendTilt(force) {
     const now = performance.now();
@@ -90,8 +130,10 @@
     h.style.transform = `rotate(${-roll}deg) translateY(${shift}%)`;
   }
 
+  // Recenter keeps the screen direction locked at centering (the phone may be
+  // mid-turn and auto-rotated right now).
   function recenter() {
-    if (latest) calib = { ...latest };
+    calibrate(calib ? calib.angle : screenAngle());
     sendTilt(true);
   }
 
@@ -113,6 +155,7 @@
     }
     if (m === 'menu' || m === 'center' || m === 'wait' || m === 'flight') show(m);
     if (m === 'wait') $('wait-text').textContent = 'Get ready…';
+    applyLayoutLock();
   }
 
   function setStatus(state, text) {
@@ -151,7 +194,7 @@
   document.querySelectorAll('#screen-menu [data-btn]').forEach((el) => press(el, () => emitBtn(el.dataset.btn)));
 
   press($('center-ok'), () => {
-    recenter();
+    calibrate(screenAngle());
     emitBtn('ok');
   });
 
@@ -236,7 +279,7 @@
 
     // Only complain if tilt data really does not arrive.
     setTimeout(() => {
-      if (latest) return;
+      if (latestUp) return;
       let msg = 'No tilt data from this phone yet. ';
       if (!window.isSecureContext) msg += 'Open this page with https:// (scan the QR code on the big screen).';
       else if (permission !== 'granted') msg += 'Motion access was not allowed: close the browser fully, reopen this page, tap Start and choose Allow.';

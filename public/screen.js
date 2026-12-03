@@ -823,5 +823,6 @@ window.__tiltFlight = {
   get flight() { return { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z, yaw: flight.yaw, pitch: flight.pitch, roll: flight.roll, speed: flight.speed, boost: flight.boost, time: flight.time }; },
   ceiling: CEILING,
   get sensitivity() { return sensitivity; },
+  get input() { return { ...input }; },
   buildingCount: buildings.length,
 };
