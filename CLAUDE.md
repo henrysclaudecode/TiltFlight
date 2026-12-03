@@ -19,8 +19,9 @@ npm install
 ```
 npm start   (or npx expo start, etc.)
 ```
+6. Play: ALWAYS end with the link to open the app once it's running (e.g. http://localhost:3000), plus a one-line note of what to do there (e.g. scan the QR code with the phone).
 
-For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/heads/main.zip, folder C:\Users\ichbi\Downloads\TiltFlight-main, no login, start with `npm start`.
+For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/heads/main.zip, folder C:\Users\ichbi\Downloads\TiltFlight-main, no login, start with `npm start`, play link http://localhost:3000 (then scan the QR code with the phone).
 
 ## Project
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
