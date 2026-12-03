@@ -1,0 +1,17 @@
+{
+  "name": "tilt-flight",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Big-screen browser flight game controlled by tilting your phone.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^2.4.1",
+    "socket.io": "^4.8.1",
+    "three": "0.160.0"
+  }
+}

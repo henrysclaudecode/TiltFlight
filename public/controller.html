@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14181f">
+<title>Tilt Flight Controller</title>
+<link rel="stylesheet" href="/controller.css">
+</head>
+<body>
+  <!-- Shown when the phone is upright -->
+  <div id="rotate" class="overlay">
+    <div class="rotate-icon"></div>
+    <p>Turn your phone sideways</p>
+  </div>
+
+  <div id="status"><span class="dot"></span><span id="status-text">Not connected</span></div>
+
+  <!-- Start: tapping grants motion permission (iPhone) and connects -->
+  <section id="screen-start" class="screen active">
+    <h1>Tilt Flight</h1>
+    <p class="sub">Your phone is the controller.</p>
+    <button id="start-btn" class="big-btn">Start</button>
+    <p id="start-error" class="error"></p>
+  </section>
+
+  <!-- Menus: arrows on the left, OK on the right -->
+  <section id="screen-menu" class="screen">
+    <div class="dpad">
+      <button class="pad up" data-btn="up" aria-label="Up"><span>&#9650;</span></button>
+      <button class="pad left" data-btn="left" aria-label="Left"><span>&#9664;</span></button>
+      <button class="pad right" data-btn="right" aria-label="Right"><span>&#9654;</span></button>
+      <button class="pad down" data-btn="down" aria-label="Down"><span>&#9660;</span></button>
+    </div>
+    <p class="hint">Look at the big screen</p>
+    <button class="ok-btn" data-btn="ok">OK</button>
+  </section>
+
+  <!-- Centering before each run -->
+  <section id="screen-center" class="screen">
+    <div class="center-text">
+      <h2>Center your phone</h2>
+      <p>Hold your phone in a comfortable flying position, then press OK.</p>
+    </div>
+    <button id="center-ok" class="ok-btn">OK</button>
+  </section>
+
+  <!-- Countdown -->
+  <section id="screen-wait" class="screen">
+    <h2 id="wait-text">Get ready&hellip;</h2>
+  </section>
+
+  <!-- Flight -->
+  <section id="screen-flight" class="screen">
+    <button id="escape-btn" class="small-btn">Escape</button>
+    <button id="recenter-btn" class="small-btn">Recenter</button>
+    <div class="tilt-view" aria-hidden="true">
+      <div class="horizon" id="horizon"><div class="sky"></div><div class="ground"></div></div>
+      <div class="reticle"></div>
+    </div>
+    <p class="hint flight-hint">Tilt to fly</p>
+    <button id="boost-btn" class="boost-btn">BOOST</button>
+  </section>
+
+  <!-- End run? confirmation (game keeps running behind it) -->
+  <div id="confirm" class="overlay hidden">
+    <div class="confirm-box">
+      <h2>End run?</h2>
+      <div class="confirm-actions">
+        <button id="cancel-btn" class="choice">Cancel</button>
+        <button id="confirm-btn" class="choice danger">Confirm</button>
+      </div>
+      <div class="confirm-timer"><div id="confirm-bar"></div></div>
+    </div>
+  </div>
+
+  <div id="flash" class="hidden">Recentered</div>
+  <div id="tilt-warning" class="hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/controller.js"></script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+// Tilt Flight phone controller.
+// Reads the phone's tilt, turns it into roll/pitch relative to the "centered"
+// grip, and sends it to the big screen. Also shows the menu / flight buttons.
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const SEND_INTERVAL_MS = 16; // ~60 packets per second
+  const CONFIRM_TIMEOUT_MS = 3000;
+
+  let socket = null;
+  let mode = null;            // 'menu' | 'center' | 'wait' | 'flight'
+  let latest = null;          // { a, e } latest orientation (radians)
+  let calib = null;           // { a, e } the "level" grip
+  let boosting = false;
+  let lastSend = 0;
+  let wakeLock = null;
+  let confirmTimer = null;
+
+  // ---------------------------------------------------------------------
+  // Orientation maths
+  // ---------------------------------------------------------------------
+  // The "up" direction (opposite of gravity) in the phone's own axes, from the
+  // standard DeviceOrientation beta/gamma angles. Works the same on iPhone and
+  // Android, and stays continuous even when beta/gamma jump.
+  function upVectorDevice(betaDeg, gammaDeg) {
+    const b = betaDeg * Math.PI / 180;
+    const g = gammaDeg * Math.PI / 180;
+    return [-Math.sin(g) * Math.cos(b), Math.sin(b), Math.cos(b) * Math.cos(g)];
+  }
+
+  function screenAngle() {
+    let angle = 0;
+    if (screen.orientation && typeof screen.orientation.angle === 'number') angle = screen.orientation.angle;
+    else if (typeof window.orientation === 'number') angle = window.orientation;
+    return ((Math.round(angle / 90) * 90) % 360 + 360) % 360;
+  }
+
+  // Convert from phone axes to the axes of the screen as the user sees it
+  // (x = right, y = up, z = out of the screen).
+  function toScreenAxes([x, y, z]) {
+    switch (screenAngle()) {
+      case 90: return [-y, x, z];
+      case 180: return [-x, -y, z];
+      case 270: return [y, -x, z];
+      default: return [x, y, z];
+    }
+  }
+
+  function wrapAngle(rad) {
+    while (rad > Math.PI) rad -= 2 * Math.PI;
+    while (rad < -Math.PI) rad += 2 * Math.PI;
+    return rad;
+  }
+
+  function onOrientation(ev) {
+    if (ev.beta == null || ev.gamma == null) return;
+    const [sx, sy, sz] = toScreenAxes(upVectorDevice(ev.beta, ev.gamma));
+    const len = Math.hypot(sx, sy, sz) || 1;
+    latest = {
+      a: Math.atan2(sx, sy),                              // rotation in the screen plane (steering wheel)
+      e: Math.asin(Math.max(-1, Math.min(1, sz / len))),  // how much the screen faces the sky
+    };
+    if (!calib) calib = { ...latest };
+    $('tilt-warning').classList.add('hidden');
+    sendTilt();
+  }
+
+  // Roll: positive = steering right. Pitch: positive = nose up (top edge toward you).
+  function currentTilt() {
+    if (!latest || !calib) return { roll: 0, pitch: 0 };
+    const roll = -wrapAngle(latest.a - calib.a) * 180 / Math.PI;
+    const pitch = -(latest.e - calib.e) * 180 / Math.PI;
+    return { roll, pitch };
+  }
+
+  function sendTilt(force) {
+    const now = performance.now();
+    const { roll, pitch } = currentTilt();
+    if (mode === 'flight') updateHorizon(roll, pitch);
+    if (!socket || !socket.connected || mode !== 'flight') return;
+    if (!force && now - lastSend < SEND_INTERVAL_MS) return;
+    lastSend = now;
+    socket.volatile.emit('input', [Math.round(roll * 10) / 10, Math.round(pitch * 10) / 10, boosting ? 1 : 0]);
+  }
+
+  function updateHorizon(roll, pitch) {
+    const h = $('horizon');
+    const shift = Math.max(-45, Math.min(45, pitch)) * 1.2;
+    h.style.transform = `rotate(${-roll}deg) translateY(${shift}%)`;
+  }
+
+  function recenter() {
+    if (latest) calib = { ...latest };
+    sendTilt(true);
+  }
+
+  // Keep sending while boost is held, even if the phone is perfectly still.
+  setInterval(() => { if (mode === 'flight') sendTilt(true); }, 50);
+
+  // ---------------------------------------------------------------------
+  // Screens
+  // ---------------------------------------------------------------------
+  function show(name) {
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === `screen-${name}`));
+  }
+
+  function setMode(m) {
+    mode = m;
+    if (m !== 'flight') {
+      setBoost(false);
+      hideConfirm();
+    }
+    if (m === 'menu' || m === 'center' || m === 'wait' || m === 'flight') show(m);
+    if (m === 'wait') $('wait-text').textContent = 'Get ready…';
+  }
+
+  function setStatus(state, text) {
+    const el = $('status');
+    el.className = state;
+    $('status-text').textContent = text;
+  }
+
+  function flash(text) {
+    const el = $('flash');
+    el.textContent = text;
+    el.classList.remove('hidden');
+    clearTimeout(flash.t);
+    flash.t = setTimeout(() => el.classList.add('hidden'), 700);
+  }
+
+  // ---------------------------------------------------------------------
+  // Buttons
+  // ---------------------------------------------------------------------
+  function emitBtn(name) {
+    if (socket && socket.connected) socket.emit('btn', name);
+  }
+
+  function press(el, handler) {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      el.classList.add('pressed');
+      handler();
+    });
+    const release = () => el.classList.remove('pressed');
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('pointerleave', release);
+  }
+
+  document.querySelectorAll('#screen-menu [data-btn]').forEach((el) => press(el, () => emitBtn(el.dataset.btn)));
+
+  press($('center-ok'), () => {
+    recenter();
+    emitBtn('ok');
+  });
+
+  press($('recenter-btn'), () => {
+    recenter();
+    flash('Recentered');
+  });
+
+  function setBoost(on) {
+    if (boosting === on) return;
+    boosting = on;
+    $('boost-btn').classList.toggle('pressed', on);
+    sendTilt(true);
+  }
+  const boostBtn = $('boost-btn');
+  boostBtn.addEventListener('pointerdown', (e) => { e.preventDefault();
+    try { boostBtn.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+    setBoost(true);
+  });
+  boostBtn.addEventListener('pointerup', () => setBoost(false));
+  boostBtn.addEventListener('pointercancel', () => setBoost(false));
+  boostBtn.addEventListener('lostpointercapture', () => setBoost(false));
+
+  // Escape -> "End run?" with Cancel / Confirm, auto-dismissed after 3 s.
+  function showConfirm() {
+    const box = $('confirm');
+    box.classList.remove('hidden');
+    const bar = $('confirm-bar');
+    bar.style.transition = 'none';
+    bar.style.transform = 'scaleX(1)';
+    void bar.offsetWidth;
+    bar.style.transition = `transform ${CONFIRM_TIMEOUT_MS}ms linear`;
+    bar.style.transform = 'scaleX(0)';
+    clearTimeout(confirmTimer);
+    confirmTimer = setTimeout(hideConfirm, CONFIRM_TIMEOUT_MS);
+  }
+  function hideConfirm() {
+    clearTimeout(confirmTimer);
+    $('confirm').classList.add('hidden');
+  }
+  press($('escape-btn'), () => {
+    if ($('confirm').classList.contains('hidden')) showConfirm();
+    else hideConfirm();
+  });
+  press($('cancel-btn'), hideConfirm);
+  press($('confirm-btn'), () => {
+    hideConfirm();
+    emitBtn('endrun');
+  });
+
+  // Stop the page from scrolling / zooming on stray touches.
+  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // ---------------------------------------------------------------------
+  // Start: permissions, fullscreen, wake lock, connect
+  // ---------------------------------------------------------------------
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    } catch (_) { /* not critical */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && socket) requestWakeLock();
+  });
+
+  async function start() {
+    $('start-error').textContent = '';
+
+    // iPhone (and some Chrome versions): motion data needs an explicit permission tap.
+    let permission = 'granted';
+    if (typeof DeviceOrientationEvent !== 'undefined'
+        && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        permission = await DeviceOrientationEvent.requestPermission();
+      } catch (_) {
+        permission = 'error';
+      }
+    }
+
+    window.addEventListener('deviceorientation', onOrientation);
+
+    // Only complain if tilt data really does not arrive.
+    setTimeout(() => {
+      if (latest) return;
+      let msg = 'No tilt data from this phone yet. ';
+      if (!window.isSecureContext) msg += 'Open this page with https:// (scan the QR code on the big screen).';
+      else if (permission !== 'granted') msg += 'Motion access was not allowed: close the browser fully, reopen this page, tap Start and choose Allow.';
+      else msg += 'Check that motion sensors are allowed for this site in your browser settings.';
+      const warn = $('tilt-warning');
+      warn.textContent = msg;
+      warn.classList.remove('hidden');
+    }, 2500);
+
+    // Android: go fullscreen and lock to landscape where allowed.
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      }
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+    } catch (_) { /* iPhone and some browsers do not allow this */ }
+
+    requestWakeLock();
+    connect();
+    show('wait');
+    $('wait-text').textContent = 'Connecting…';
+  }
+  $('start-btn').addEventListener('click', start);
+
+  function connect() {
+    if (socket) return;
+    setStatus('connecting', 'Connecting…');
+    socket = io({ query: { role: 'controller' }, transports: ['websocket'] });
+
+    socket.on('connect', () => setStatus('connected', 'Connected'));
+    socket.on('disconnect', () => {
+      setStatus('connecting', 'Reconnecting…');
+      setMode(null);
+      show('wait');
+      $('wait-text').textContent = 'Reconnecting…';
+    });
+    socket.on('mode', setMode);
+    socket.on('vibrate', (pattern) => {
+      if (navigator.vibrate) navigator.vibrate(pattern || [180, 60, 180]);
+    });
+    socket.on('replaced', () => {
+      socket.io.opts.reconnection = false;
+      setStatus('', 'Another phone took over');
+      show('wait');
+      $('wait-text').textContent = 'Another phone is now the controller.';
+    });
+  }
+})();

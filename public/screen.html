@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilt Flight</title>
+<link rel="stylesheet" href="/screen.css">
+<script type="importmap">
+  { "imports": { "three": "/vendor/three.module.js" } }
+</script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="flash"></div>
+
+  <!-- In-flight display -->
+  <div id="hud" class="hidden">
+    <div class="hud-timer"><span class="label">Time</span><span id="hud-time">0:00.0</span></div>
+    <div class="hud-left">
+      <div class="readout"><span class="label">Speed</span><span id="hud-speed">0</span><span class="unit">km/h</span></div>
+      <div class="readout"><span class="label">Altitude</span><span id="hud-alt">0</span><span class="unit">m</span></div>
+    </div>
+    <div class="hud-boost">
+      <span class="label">Boost</span>
+      <div class="boost-track"><div id="boost-fill"></div></div>
+    </div>
+    <div id="hud-notice" class="notice hidden"></div>
+  </div>
+
+  <!-- Title: waiting for a phone -->
+  <section id="ui-title" class="panel-screen hidden">
+    <div class="card title-card">
+      <h1 class="logo">Tilt<span>Flight</span></h1>
+      <p class="tagline">Fly with your phone</p>
+      <div class="qr-row">
+        <img id="qr" class="qr" alt="QR code for the phone controller">
+        <ol class="steps">
+          <li>Join the same Wi-Fi as this computer</li>
+          <li>Scan the code with your phone camera</li>
+          <li>If you see a security warning, choose to continue (it's this computer's own certificate)</li>
+          <li>Tap <b>Start</b> and hold your phone sideways</li>
+        </ol>
+      </div>
+      <p class="url" id="controller-url"></p>
+      <p class="waiting"><span class="pulse"></span>Waiting for controller&hellip;</p>
+    </div>
+  </section>
+
+  <!-- Main menu -->
+  <section id="ui-menu" class="panel-screen hidden">
+    <div class="card menu-card">
+      <div class="best">
+        <svg class="crown" viewBox="0 0 64 48" aria-hidden="true">
+          <path d="M4 14 L18 28 L32 6 L46 28 L60 14 L54 42 L10 42 Z" fill="#f5b81c" stroke="#a8740a" stroke-width="2.5" stroke-linejoin="round"/>
+          <circle cx="4" cy="14" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
+          <circle cx="32" cy="6" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
+          <circle cx="60" cy="14" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
+          <rect x="10" y="36" width="44" height="6" fill="#d99a12"/>
+        </svg>
+        <div>
+          <div class="best-label">Best time</div>
+          <div class="best-value" id="menu-best">&mdash;</div>
+        </div>
+      </div>
+      <h1 class="logo small">Tilt<span>Flight</span></h1>
+      <ul class="options" id="menu-options">
+        <li data-action="start">Start Flight</li>
+        <li data-action="records">Best Records</li>
+      </ul>
+      <p class="help">Use the arrows and OK on your phone</p>
+    </div>
+  </section>
+
+  <!-- Best records -->
+  <section id="ui-records" class="panel-screen hidden">
+    <div class="card records-card">
+      <h2>Best Records</h2>
+      <ol id="records-list" class="records"></ol>
+      <ul class="options"><li class="selected">Back</li></ul>
+    </div>
+  </section>
+
+  <!-- Centering -->
+  <section id="ui-center" class="panel-screen hidden">
+    <div class="card center-card">
+      <div class="phone-icon"></div>
+      <h2>Center your phone</h2>
+      <p>Hold your phone in a comfortable flying position and press <b>OK</b>.</p>
+      <p class="help" id="center-resume-note"></p>
+    </div>
+  </section>
+
+  <!-- Countdown -->
+  <div id="ui-countdown" class="countdown hidden"></div>
+
+  <!-- Run over -->
+  <section id="ui-over" class="panel-screen hidden">
+    <div class="card over-card">
+      <h2 id="over-title">Crashed!</h2>
+      <div class="over-time" id="over-time">0:00.0</div>
+      <div class="new-best hidden" id="over-best">New best!</div>
+      <ul class="options" id="over-options">
+        <li data-action="again">Respawn / Fly again</li>
+        <li data-action="menu">Main menu</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Controller lost -->
+  <section id="ui-paused" class="panel-screen hidden">
+    <div class="card title-card">
+      <h2>Controller disconnected</h2>
+      <p class="tagline">The game is paused. Reconnect your phone to continue.</p>
+      <img id="qr-paused" class="qr" alt="QR code for the phone controller">
+      <p class="waiting"><span class="pulse"></span>Waiting for controller&hellip;</p>
+    </div>
+  </section>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/screen.js"></script>
+</body>
+</html>
