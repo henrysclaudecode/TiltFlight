@@ -2,7 +2,7 @@
 // Free flight through a grey block city, steered by tilting a phone.
 import * as THREE from 'three';
 import {
-  buildCourses, buildCity, seededRandom, RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS,
+  buildCourses, cityFromRows, buildingDistance, seededRandom, RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS,
 } from './world.js';
 
 // ---------------------------------------------------------------------------
@@ -112,7 +112,8 @@ scene.add(ground);
 // City and courses: built from world.js (seeded, identical every run)
 // ---------------------------------------------------------------------------
 const courses = buildCourses();
-const buildings = buildCity(courses);
+// The city is generated ahead of time (tools/build-city.mjs) and loaded here.
+const buildings = cityFromRows(await (await fetch('/city.json')).json());
 const TALLEST = Math.max(...buildings.filter((b) => !b.gateTower).map((b) => b.h));
 const CEILING = TALLEST * 0.8;
 const rand99 = seededRandom(99);
@@ -124,10 +125,18 @@ const rand99 = seededRandom(99);
   const mesh = new THREE.InstancedMesh(geo, mat, buildings.length);
   const m = new THREE.Matrix4();
   const color = new THREE.Color();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scl = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  const place = (b) => {
+    pos.set(b.x, b.y0 || 0, b.z);
+    quat.setFromAxisAngle(up, b.rot || 0);
+    scl.set(b.w, b.h - (b.y0 || 0), b.d);
+    return m.compose(pos, quat, scl);
+  };
   buildings.forEach((b, i) => {
-    m.makeScale(b.w, b.h, b.d);
-    m.setPosition(b.x, 0, b.z);
-    mesh.setMatrixAt(i, m);
+    mesh.setMatrixAt(i, place(b));
     const shade = 0.62 + rand99() * 0.16;
     color.setRGB(shade, shade, shade * 1.02);
     mesh.setColorAt(i, color);
@@ -143,8 +152,7 @@ const rand99 = seededRandom(99);
   const edgeArr = edges.attributes.position.array;
   const v = new THREE.Vector3();
   buildings.forEach((b) => {
-    m.makeScale(b.w, b.h, b.d);
-    m.setPosition(b.x, 0, b.z);
+    place(b);
     for (let k = 0; k < edgeArr.length; k += 3) {
       v.set(edgeArr[k], edgeArr[k + 1], edgeArr[k + 2]).applyMatrix4(m);
       positions.push(v.x, v.y, v.z);
@@ -291,15 +299,26 @@ function forwardVector(yaw, pitch, out = new THREE.Vector3()) {
   return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 }
 
+// Buildings bucketed in 50 m cells, so a crash check only looks at neighbours.
+const HIT_CELL = 50;
+const hitGrid = new Map();
+buildings.forEach((b) => {
+  const r = Math.hypot(b.w, b.d) / 2 + PLANE_RADIUS;
+  for (let i = Math.floor((b.x - r) / HIT_CELL); i <= Math.floor((b.x + r) / HIT_CELL); i++) {
+    for (let j = Math.floor((b.z - r) / HIT_CELL); j <= Math.floor((b.z + r) / HIT_CELL); j++) {
+      const k = `${i},${j}`;
+      if (!hitGrid.has(k)) hitGrid.set(k, []);
+      hitGrid.get(k).push(b);
+    }
+  }
+});
+
 function hitsBuilding(p) {
-  for (const b of buildings) {
+  const list = hitGrid.get(`${Math.floor(p.x / HIT_CELL)},${Math.floor(p.z / HIT_CELL)}`);
+  if (!list) return false;
+  for (const b of list) {
     if (p.y - PLANE_RADIUS > b.h) continue;
-    const dx = Math.max(Math.abs(p.x - b.x) - b.w / 2, 0);
-    if (dx > PLANE_RADIUS) continue;
-    const dz = Math.max(Math.abs(p.z - b.z) - b.d / 2, 0);
-    if (dz > PLANE_RADIUS) continue;
-    const dy = Math.max(p.y - b.h, 0);
-    if (dx * dx + dy * dy + dz * dz < PLANE_RADIUS * PLANE_RADIUS) return true;
+    if (buildingDistance(b, p) < PLANE_RADIUS) return true;
   }
   return false;
 }

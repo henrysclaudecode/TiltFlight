@@ -1,7 +1,7 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane through a 2.8 km grey block city. Two modes:
+phone to fly an orange-and-blue plane through a 2.8 km city of grey buildings scattered at every angle, size and height. Two modes:
 
 - **Free Flight:** see how long you can last without crashing.
 - **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
@@ -88,6 +88,8 @@ server.js              Web server + Socket.IO relay (HTTP for the screen, HTTPS 
 public/screen.html     Big-screen game page
 public/screen.js       Game: plane, flight model, rings, screens, HUD, records (Three.js)
 public/world.js        City layout and the three time-trial courses (no Three.js)
+public/city.json       The generated city (made by tools/build-city.mjs)
+tools/build-city.mjs   Regenerates city.json: run `node tools/build-city.mjs` after changing courses or city rules
 public/screen.css      Big-screen styles
 public/controller.*    Phone controller page (tilt, buttons, confirm)
 ```

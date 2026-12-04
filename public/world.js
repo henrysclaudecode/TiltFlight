@@ -2,19 +2,12 @@
 // No Three.js in here, so the same code can be checked from Node.
 
 export const CITY_HALF = 1400;     // city spans -1400..1400 m (2.8 km square)
-export const BLOCK = 100;          // block pitch: street centrelines on every multiple of 100 m
-export const LOT = 72;             // buildable square inside a block (28 m streets)
-export const BLOCKS = (CITY_HALF * 2) / BLOCK;
 
 export const RING_RADIUS = 7;      // 14 m rings
 export const RING_HIT_RADIUS = 9;  // generous: passing near the edge still counts
 export const GATE_RADIUS = 10;     // gold finish gate
 export const GATE_HIT_RADIUS = 12.5;
 
-const GATE_TOWER_GAP = 22;         // clear gap between the towers of a Tower Gates gate
-const GATE_TOWER_SIZE = 14;
-const GATE_TOWER_HEIGHT = 200;
-const ALLEY_GAP = 26;              // alleys used by Alley Run
 
 export function seededRandom(seed) {
   return () => {
@@ -26,14 +19,12 @@ export function seededRandom(seed) {
   };
 }
 
-const blockCenter = (i) => -CITY_HALF + BLOCK / 2 + i * BLOCK;
-const blockIndex = (c) => Math.round((c + CITY_HALF - BLOCK / 2) / BLOCK);
 
 // ---------------------------------------------------------------------------
-// Courses: closed loops of corner points [x, z, altitude]. Street routes use
-// multiples of 100 (street centrelines); Alley Run uses block centrelines.
-// Corners are rounded with `radius`; the block inside every corner is a park
-// so the turn fits. Points on a straight line just change altitude.
+// Courses: closed loops of corner points [x, z, altitude], corners rounded with
+// `radius`. The city is built around them: no building comes within `clear`
+// metres of a course's flight path, so each course is a winding gap through
+// otherwise packed buildings. Points on a straight line just change altitude.
 // ---------------------------------------------------------------------------
 export const COURSES = [
   {
@@ -41,9 +32,11 @@ export const COURSES = [
     name: 'Downtown Loop',
     difficulty: 'Easy',
     radius: 120,
+    clear: 16,       // wide streets
     ringCount: 25,
     points: [ // city centre
-      [-600, 500, 70], [-600, -400, 70], [0, -400, 70], [0, -100, 70], [500, -100, 70], [500, 500, 70],
+      [-600, 500, 70], [-680, 50, 70], [-600, -400, 70], [-300, -480, 70], [0, -400, 70], [0, -100, 70],
+      [250, -180, 70], [500, -100, 70], [580, 200, 70], [500, 500, 70], [200, 580, 70], [-200, 520, 70],
     ],
   },
   {
@@ -51,10 +44,12 @@ export const COURSES = [
     name: 'Alley Run',
     difficulty: 'Medium',
     radius: 90,
+    clear: 12,       // narrow canyon
+    canyon: true,    // walls next to it are always tall
     ringCount: 25,
-    alleys: true,
     points: [ // canyon district, south-west corner
-      [-1250, 1250, 38], [-1250, 550, 38], [-750, 550, 38], [-750, 950, 38], [-450, 950, 38], [-450, 1250, 38],
+      [-1250, 1250, 38], [-1180, 900, 38], [-1250, 550, 38], [-1000, 620, 38], [-750, 550, 38], [-750, 950, 38],
+      [-450, 950, 38], [-450, 1250, 38], [-850, 1180, 38],
     ],
   },
   {
@@ -62,11 +57,13 @@ export const COURSES = [
     name: 'Tower Gates',
     difficulty: 'Hard',
     radius: 90,
+    clear: 14,
     ringCount: 25,
     gateEvery: 2, // a pair of tall towers around every 2nd ring
     points: [ // skyscraper district, north-east corner
-      [800, 200, 45], [800, -400, 140], [800, -800, 35], [300, -800, 130], [300, -1200, 30],
-      [750, -1200, 145], [1200, -1200, 55], [1200, -600, 150], [1200, 200, 45],
+      [800, 200, 45], [870, -100, 92], [800, -400, 140], [800, -800, 35], [550, -870, 82], [300, -800, 130],
+      [300, -1200, 30], [750, -1200, 145], [1200, -1200, 55], [1130, -900, 102], [1200, -600, 150],
+      [1270, -200, 98], [1200, 200, 45], [1000, 270, 45],
     ],
   },
 ];
@@ -197,202 +194,336 @@ export function buildCourses() {
 }
 
 // ---------------------------------------------------------------------------
-// City
+// City: no grid. Buildings of every size, height and angle are scattered and
+// packed in a seeded (fixed) layout, leaving only the course paths open.
+// A building is { x, z, w, d, h, rot, y0 }: a box w (local x) by d (local z),
+// rotated by `rot` around the vertical, from height y0 (0, or the top of the
+// tier below it) up to h.
 // ---------------------------------------------------------------------------
-function courseOverrides(courses) {
-  const overrides = new Map(); // "i,j" -> { kind: 'park' } | { kind: 'alley', along: 'x'|'z' }
-  const extras = [];           // extra buildings (gate towers)
-  for (const c of courses) {
-    // Park inside every corner.
-    for (const v of c.path.verts) {
-      if (!v.turn) continue;
-      // Street courses turn at an intersection, so the park is the block on the
-      // inside of the turn; alley courses turn inside the corner block itself.
-      const ix = c.alleys ? v.p.x : v.p.x + (-v.din.x + v.dout.x) * 50;
-      const iz = c.alleys ? v.p.z : v.p.z + (-v.din.z + v.dout.z) * 50;
-      overrides.set(`${blockIndex(ix)},${blockIndex(iz)}`, { kind: 'park' });
-    }
-    // Alleys along block centrelines.
-    if (c.alleys) {
-      const pts = c.points;
-      for (let k = 0; k < pts.length; k++) {
-        const [ax, az] = pts[k];
-        const [bx, bz] = pts[(k + 1) % pts.length];
-        const along = ax === bx ? 'z' : 'x';
-        const steps = Math.round(Math.hypot(bx - ax, bz - az) / BLOCK);
-        for (let s = 1; s < steps; s++) {
-          const x = ax + (bx - ax) * (s / steps);
-          const z = az + (bz - az) * (s / steps);
-          const key = `${blockIndex(x)},${blockIndex(z)}`;
-          if (!overrides.has(key)) overrides.set(key, { kind: 'alley', along });
-        }
-      }
-    }
-    // Tower gates around rings.
-    if (c.gateEvery) {
-      c.rings.forEach((r, idx) => {
-        if (r.gate || idx % c.gateEvery !== 1) return;
-        const side = { x: -r.normal.z, z: r.normal.x };
-        const l = Math.hypot(side.x, side.z) || 1;
-        const off = GATE_TOWER_GAP / 2 + GATE_TOWER_SIZE / 2;
-        for (const sgn of [-1, 1]) {
-          extras.push({
-            x: r.pos.x + (side.x / l) * off * sgn,
-            z: r.pos.z + (side.z / l) * off * sgn,
-            w: GATE_TOWER_SIZE, d: GATE_TOWER_SIZE, h: GATE_TOWER_HEIGHT, gateTower: true,
-          });
-        }
-      });
+const GATE_TOWER_GAP = 22;         // clear gap between the towers of a Tower Gates gate
+const GATE_TOWER_SIZE = 14;
+const GATE_TOWER_HEIGHT = 200;
+const CELL = 50;                   // spatial hash cell size
+
+// World offset -> the building's own axes (matches a Three.js rotation.y of rot).
+function toLocal(b, x, z) {
+  const dx = x - b.x;
+  const dz = z - b.z;
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+
+// Horizontal distance from a point to the box's footprint (0 inside).
+export function footprintDistance(b, x, z) {
+  const [lx, lz] = toLocal(b, x, z);
+  const dx = Math.max(Math.abs(lx) - b.w / 2, 0);
+  const dz = Math.max(Math.abs(lz) - b.d / 2, 0);
+  return Math.hypot(dx, dz);
+}
+
+// 3D distance from a point to a building (0 inside).
+export function buildingDistance(b, p) {
+  const h = footprintDistance(b, p.x, p.z);
+  const y0 = b.y0 || 0;
+  const dy = p.y > b.h ? p.y - b.h : (p.y < y0 ? y0 - p.y : 0);
+  return Math.hypot(h, dy);
+}
+
+// Do two footprints, each grown by its margin, overlap? (2D separating axes)
+function corners(b, grow) {
+  const c = Math.cos(b.rot || 0);
+  const s = Math.sin(b.rot || 0);
+  const hw = b.w / 2 + grow;
+  const hd = b.d / 2 + grow;
+  // local x axis in world = (c, -s), local z axis = (s, c)
+  return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [b.x + u * c + v * s, b.z - u * s + v * c]);
+}
+function overlaps(a, pa, b, pb) {
+  for (const box of [a, b]) {
+    const c = Math.cos(box.rot || 0);
+    const s = Math.sin(box.rot || 0);
+    for (const [ax, az] of [[c, -s], [s, c]]) {
+      let minA = Infinity; let maxA = -Infinity; let minB = Infinity; let maxB = -Infinity;
+      for (const [x, z] of pa) { const d = x * ax + z * az; minA = Math.min(minA, d); maxA = Math.max(maxA, d); }
+      for (const [x, z] of pb) { const d = x * ax + z * az; minB = Math.min(minB, d); maxB = Math.max(maxB, d); }
+      if (maxA < minB || maxB < minA) return false;
     }
   }
-  // Courses share one city: drop any gate tower that would stand in (or too
-  // close to) any course's flight path, including on its own corners.
-  const keep = extras.filter((t) => courses.every((c) => {
+  return true;
+}
+
+function makeHash() {
+  const cells = new Map();
+  const key = (i, j) => `${i},${j}`;
+  return {
+    add(item, x, z, r) {
+      for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) {
+        for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+          const k = key(i, j);
+          if (!cells.has(k)) cells.set(k, []);
+          cells.get(k).push(item);
+        }
+      }
+    },
+    near(x, z, r) {
+      const out = new Set();
+      for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) {
+        for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+          const list = cells.get(key(i, j));
+          if (list) list.forEach((it) => out.add(it));
+        }
+      }
+      return out;
+    },
+  };
+}
+
+function gateTowers(courses) {
+  const towers = [];
+  for (const c of courses) {
+    if (!c.gateEvery) continue;
+    c.rings.forEach((r, idx) => {
+      if (r.gate || idx % c.gateEvery !== 1) return;
+      const side = { x: -r.normal.z, z: r.normal.x };
+      const l = Math.hypot(side.x, side.z) || 1;
+      const off = GATE_TOWER_GAP / 2 + GATE_TOWER_SIZE / 2;
+      for (const sgn of [-1, 1]) {
+        towers.push({
+          x: r.pos.x + (side.x / l) * off * sgn,
+          z: r.pos.z + (side.z / l) * off * sgn,
+          w: GATE_TOWER_SIZE, d: GATE_TOWER_SIZE, h: GATE_TOWER_HEIGHT,
+          rot: Math.atan2(r.normal.x, r.normal.z), y0: 0, gateTower: true,
+        });
+      }
+    });
+  }
+  // Courses share one city: drop a tower that would stand in another course.
+  return towers.filter((t) => courses.every((c) => {
     for (let sv = 0; sv < c.path.length; sv += 4) {
       const p = c.path.pointAt(sv);
-      const dx = Math.max(Math.abs(p.x - t.x) - t.w / 2, 0);
-      const dz = Math.max(Math.abs(p.z - t.z) - t.d / 2, 0);
-      if (Math.hypot(dx, dz) < 9 && p.y < t.h) return false;
+      if (footprintDistance(t, p.x, p.z) < 9 && p.y < t.h) return false;
     }
     return true;
   }));
-  // Blocks next to a course keep their exact grid place (no stagger), so the
-  // course streets stay as wide as designed.
-  const fixed = new Set();
+}
+
+export function buildCity(courses, { plug = false, log = () => {} } = {}) {
+  const rand = seededRandom(20261205);
+  const EDGE = CITY_HALF - 15;
+
+  // Course paths, hashed, so a candidate building can check them quickly.
+  const pathHash = makeHash();
   for (const c of courses) {
-    for (let sv = 0; sv < c.path.length; sv += 10) {
+    for (let sv = 0; sv < c.path.length; sv += 3) {
       const p = c.path.pointAt(sv);
-      for (let i = 0; i < BLOCKS; i++) {
-        for (let j = 0; j < BLOCKS; j++) {
-          const dx = Math.max(Math.abs(p.x - blockCenter(i)) - LOT / 2, 0);
-          const dz = Math.max(Math.abs(p.z - blockCenter(j)) - LOT / 2, 0);
-          if (dx < 25 && dz < 25) fixed.add(`${i},${j}`);
-        }
-      }
+      pathHash.add({ x: p.x, z: p.z, clear: c.clear, canyon: !!c.canyon }, p.x, p.z, 0);
     }
   }
-  return { overrides, extras: keep, fixed };
-}
+  const maxClear = Math.max(...courses.map((c) => c.clear));
 
-// Shift a block's buildings up to STAGGER m off the grid, keeping them inside
-// LOT + 2 * STAGGER_EDGE so streets never drop below 28 - 2 * STAGGER_EDGE m.
-const STAGGER = 8;
-const STAGGER_EDGE = 4;
-function stagger(group, cx, cz, r1, r2) {
-  if (!group.length) return;
-  const lim = LOT / 2 + STAGGER_EDGE;
-  const minX = Math.min(...group.map((b) => b.x - b.w / 2)) - cx;
-  const maxX = Math.max(...group.map((b) => b.x + b.w / 2)) - cx;
-  const minZ = Math.min(...group.map((b) => b.z - b.d / 2)) - cz;
-  const maxZ = Math.max(...group.map((b) => b.z + b.d / 2)) - cz;
-  const pick = (r, lo, hi) => {
-    const want = (r * 2 - 1) * STAGGER;
-    return Math.max(Math.max(-STAGGER, -lim - lo), Math.min(Math.min(STAGGER, lim - hi), want));
+  const placed = [];          // base boxes (for spacing)
+  const placedHash = makeHash();
+  const add = (b, gap) => {
+    b.gap = gap;
+    b.cs = corners(b, gap);
+    placed.push(b);
+    placedHash.add(b, b.x, b.z, Math.hypot(b.w, b.d) / 2 + gap);
   };
-  const ox = pick(r1, minX, maxX);
-  const oz = pick(r2, minZ, maxZ);
-  group.forEach((b) => { b.x += ox; b.z += oz; });
-}
+  gateTowers(courses).forEach((t) => add(t, 6));
 
-export function buildCity(courses) {
-  const rand = seededRandom(20261202);
-  const { overrides, extras, fixed } = courseOverrides(courses);
-  const buildings = [];
+  // Heights: lots of towers too tall to fly over (the ceiling is 80% of 220 m),
+  // the rest anything from low blocks to mid-rise.
+  const height = () => {
+    const r = rand();
+    if (r < 0.5) return 180 + rand() * 40;
+    if (r < 0.78) return 85 + rand() * 90;
+    return 25 + rand() * 60;
+  };
 
-  // Plazas: open blocks with a pair of tall towers and a gap to fly through.
-  const plazas = new Map();
-  const prand = seededRandom(7331);
-  while (plazas.size < 28) {
-    plazas.set(`${Math.floor(prand() * BLOCKS)},${Math.floor(prand() * BLOCKS)}`, prand() < 0.5 ? 'x' : 'z');
+  const ATTEMPTS = 90000;
+  for (let n = 0; n < ATTEMPTS; n++) {
+    // Size: mostly medium, some slim towers, some big slabs.
+    const r = rand();
+    let w;
+    let d;
+    if (r < 0.2) { w = 14 + rand() * 14; d = 14 + rand() * 14; }         // slim tower
+    else if (r < 0.75) { w = 26 + rand() * 36; d = 26 + rand() * 36; }   // medium
+    else { w = 55 + rand() * 45; d = 22 + rand() * 30; }                 // long slab
+    const b = {
+      x: (rand() * 2 - 1) * EDGE,
+      z: (rand() * 2 - 1) * EDGE,
+      w, d,
+      rot: rand() * Math.PI,
+      y0: 0,
+      h: 0,
+    };
+    // Gaps between neighbours: 30-64 m, room to weave and turn.
+    const gap = 15 + rand() * 17; // each side grows by this, so a gap is the sum of two
+    const hRand = height();
+    const tierRand = rand();
+    const tierA = rand();
+    const tierB = rand();
+    const R = Math.hypot(w, d) / 2;
+
+    // Stay inside the city.
+    if (corners(b, 0).some(([x, z]) => Math.abs(x) > EDGE || Math.abs(z) > EDGE)) continue;
+    // Keep the course paths open.
+    let blocked = false;
+    let nearCanyon = false;
+    for (const p of pathHash.near(b.x, b.z, R + maxClear + 40)) {
+      const dist = footprintDistance(b, p.x, p.z);
+      if (dist < p.clear) { blocked = true; break; }
+      if (p.canyon && dist < p.clear + 30) nearCanyon = true;
+    }
+    if (blocked) continue;
+    // Keep clear of other buildings.
+    let hit = false;
+    const cs = corners(b, gap);
+    for (const o of placedHash.near(b.x, b.z, R + gap + 60)) {
+      if (overlaps(b, cs, o, o.cs)) { hit = true; break; }
+    }
+    if (hit) continue;
+
+    b.h = nearCanyon ? 160 + hRand * 0.25 : hRand; // canyon walls are always tall
+    add(b, gap);
+
+    // Some big tall buildings step back: a narrower tower on a wide base.
+    if (b.h > 120 && w > 28 && d > 28 && tierRand < 0.45) {
+      const baseTop = b.h * (0.35 + tierA * 0.3);
+      const f = 0.5 + tierB * 0.25;
+      const top = { x: b.x, z: b.z, w: w * f, d: d * f, rot: b.rot, y0: baseTop, h: b.h };
+      // nudge the upper tier toward one corner of the base
+      const [ox, oz] = [(w - top.w) / 2 * (tierA * 2 - 1), (d - top.d) / 2 * (tierB * 2 - 1)];
+      const c = Math.cos(b.rot);
+      const s = Math.sin(b.rot);
+      top.x += ox * c + oz * s;
+      top.z += -ox * s + oz * c;
+      b.h = baseTop;
+      b.tierTop = top;
+    }
   }
 
-  for (let i = 0; i < BLOCKS; i++) {
-    for (let j = 0; j < BLOCKS; j++) {
-      const cx = blockCenter(i);
-      const cz = blockCenter(j);
-      const key = `${i},${j}`;
-      // Draw the random numbers for every block, so the rest of the city stays
-      // the same whatever the courses change.
-      const style = rand();
-      const r = Array.from({ length: 16 }, rand);
-      let q = 0;
-      const next = () => r[q++ % r.length];
-      // 45% too tall to fly over, the rest can be cleared near the ceiling.
-      const h = () => (next() < 0.45 ? 180 + next() * 20 : 40 + next() * 110);
+  if (plug) plugSightlines();
 
-      const ov = overrides.get(key);
-      if (ov && ov.kind === 'park') continue;
-      if (ov && ov.kind === 'alley') {
-        const half = (LOT - ALLEY_GAP) / 2;
-        for (const side of [-1, 1]) {
-          const o = side * (ALLEY_GAP / 2 + half / 2);
-          const height2 = 150 + next() * 50; // canyon walls
-          buildings.push(ov.along === 'z'
-            ? { x: cx + o, z: cz, w: half, d: LOT, h: height2 }
-            : { x: cx, z: cz + o, w: LOT, d: half, h: height2 });
-        }
-        continue;
+  // Fill any long straight sightline: walk rays across the city at several
+  // heights and drop an extra building wherever a ray runs too far unblocked.
+  function plugSightlines() {
+    // Longest allowed straight run at each height: short in the streets, longer
+    // near the altitude ceiling where you're above most rooftops (never across the city).
+    const MAX_RUNS = { 50: 480, 95: 480, 140: 650, 172: 900 };
+    let MAX_RUN = 480;
+    const solids = makeHash(); // everything that blocks a ray (bases and tiers)
+    const addSolid = (b) => solids.add(b, b.x, b.z, Math.hypot(b.w, b.d) / 2);
+    placed.forEach((b) => { addSolid(b); if (b.tierTop) { b.tierTop.isTier = true; addSolid(b.tierTop); } });
+    const blocks = (x, y, z) => {
+      for (const b of solids.near(x, z, 0)) {
+        // a base with a tier on top blocks up to the tier's top
+      const top = b.tierTop ? b.tierTop.h : b.h;
+      if (y <= top && y >= (b.y0 || 0) && footprintDistance(b, x, z) === 0) return true;
       }
-
-      const plaza = plazas.get(key);
-      if (plaza) {
-        const off = 17;
-        const a = plaza === 'x' ? [cx - off, cz] : [cx, cz - off];
-        const b = plaza === 'x' ? [cx + off, cz] : [cx, cz + off];
-        buildings.push({ x: a[0], z: a[1], w: 14, d: 14, h: 220 });
-        buildings.push({ x: b[0], z: b[1], w: 14, d: 14, h: 220 });
-        continue;
-      }
-
-      // Normal blocks: build them, then shift the whole block off the grid.
-      const startIdx = buildings.length;
-      if (style < 0.3) {
-        buildings.push({ x: cx, z: cz, w: 46 + next() * 24, d: 46 + next() * 24, h: h() });
-      } else if (style < 0.62) {
-        const gap = 14 + next() * 6;
-        const half = (LOT - gap) / 2;
-        const alongX = next() < 0.5;
-        for (const side of [-1, 1]) {
-          const o = side * (gap / 2 + half / 2);
-          buildings.push(alongX
-            ? { x: cx + o, z: cz, w: half, d: LOT - next() * 10, h: h() }
-            : { x: cx, z: cz + o, w: LOT - next() * 10, d: half, h: h() });
+      return false;
+    };
+    const tryPlace = (x, z, alt) => {
+      for (let k = 0; k < 14; k++) {
+        const size = k < 7 ? 18 + rand() * 24 : 11 + rand() * 10;
+        const b = {
+          x: x + (rand() * 2 - 1) * 25, z: z + (rand() * 2 - 1) * 25,
+          w: size, d: size * (0.7 + rand() * 0.6), rot: rand() * Math.PI, y0: 0,
+          h: alt + 12 + rand() * Math.max(0, 220 - alt - 12),
+        };
+        const gap = 11; // plugged gaps stay at least 22 m wide
+        const R = Math.hypot(b.w, b.d) / 2;
+        if (corners(b, 0).some(([cx, cz]) => Math.abs(cx) > EDGE || Math.abs(cz) > EDGE)) continue;
+        let bad = false;
+        for (const p of pathHash.near(b.x, b.z, R + maxClear + 5)) {
+          if (footprintDistance(b, p.x, p.z) < p.clear) { bad = true; break; }
         }
-      } else if (style < 0.9) {
-        const gap = 15 + next() * 5;
-        const qd = (LOT - gap) / 2;
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            if (next() < 0.12) continue;
-            buildings.push({
-              x: cx + sx * (gap / 2 + qd / 2),
-              z: cz + sz * (gap / 2 + qd / 2),
-              w: qd - next() * 6,
-              d: qd - next() * 6,
-              h: h(),
-            });
+        if (bad) continue;
+        const cs = corners(b, gap);
+        for (const o of placedHash.near(b.x, b.z, R + gap + 60)) {
+          if (overlaps(b, cs, o, corners(o, Math.min(o.gap, gap)))) { bad = true; break; }
+        }
+        if (bad) continue;
+        add(b, gap);
+        addSolid(b);
+        return true;
+      }
+      return false;
+    };
+    // A long run that skims over a shorter building: make the one nearest the
+    // middle of the run tall enough to block it.
+    const raiseAlong = (x, z, dx, dz, alt) => {
+      let best = null;
+      let bestScore = Infinity;
+      for (let t = 0; t <= MAX_RUN; t += 6) {
+        const px = x - dx * t;
+        const pz = z - dz * t;
+        for (const b of solids.near(px, pz, 0)) {
+          if (b.isTier || b.h >= alt || footprintDistance(b, px, pz) > 0) continue;
+          const score = Math.abs(t - MAX_RUN / 2);
+          if (score < bestScore) { bestScore = score; best = b; }
+        }
+      }
+      if (!best) return false;
+      const target = alt + 12 + rand() * Math.max(0, 220 - alt - 12); // just enough, or taller
+      if (best.tierTop) best.tierTop.h = target; else best.h = target;
+      return true;
+    };
+
+    for (let round = 0; round < 10; round++) {
+      let plugs = 0;
+      let longest = 0;
+      for (const alt of [50, 95, 140, 172]) {
+        MAX_RUN = MAX_RUNS[alt];
+        for (let ox = -1350 + round * 37; ox <= 1350; ox += 100) {
+          for (let oz = -1350 + round * 53; oz <= 1350; oz += 100) {
+            for (let a = 0; a < 24; a++) {
+              const ang = (a / 24) * Math.PI * 2 + round * 0.13;
+              const dx = Math.sin(ang);
+              const dz = Math.cos(ang);
+              let run = 0;
+              for (let d = 0; d < 4000; d += 6) {
+                const x = ox + dx * d;
+                const z = oz + dz * d;
+                if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) break;
+                if (blocks(x, alt, z)) { run = 0; continue; }
+                run += 6;
+                if (run > longest) longest = run;
+                if (run > MAX_RUN) {
+                  if (raiseAlong(x, z, dx, dz, alt) || tryPlace(x - dx * MAX_RUN / 2, z - dz * MAX_RUN / 2, alt)) plugs++;
+                  run = 0;
+                }
+              }
+            }
           }
         }
-      } else {
-        buildings.push({ x: cx, z: cz, w: 60, d: 60, h: 20 + next() * 25 });
       }
-      const r1 = next();
-      const r2 = next();
-      if (!fixed.has(key)) stagger(buildings.slice(startIdx), cx, cz, r1, r2);
+      log(`plug round ${round}: ${plugs} buildings added, longest free run ${longest} m`);
+      if (!plugs) break;
     }
   }
-  return buildings.concat(extras);
+
+  const buildings = [];
+  for (const b of placed) {
+    const { gap, cs, tierTop, ...clean } = b;
+    buildings.push(clean);
+    if (tierTop) { delete tierTop.isTier; buildings.push(tierTop); }
+  }
+  return buildings;
 }
 
 // Distance from a point to the nearest building (for checks and tests).
 export function clearanceAt(buildings, p) {
   let best = Infinity;
   for (const b of buildings) {
-    const dx = Math.max(Math.abs(p.x - b.x) - b.w / 2, 0);
-    const dz = Math.max(Math.abs(p.z - b.z) - b.d / 2, 0);
-    const dy = Math.max(p.y - b.h, 0);
-    const d = Math.hypot(dx, dy, dz);
+    const d = buildingDistance(b, p);
     if (d < best) best = d;
   }
   return best;
+}
+
+// city.json rows -> building objects.
+export function cityFromRows(rows) {
+  return rows.map(([x, z, w, d, h, rot, y0, gate]) => ({ x, z, w, d, h, rot, y0, ...(gate ? { gateTower: true } : {}) }));
 }
