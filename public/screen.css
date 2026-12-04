@@ -309,7 +309,7 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
   text-align: center;
 }
 .hud-rings { white-space: nowrap; min-width: 8vw; }
-#hud-rings { display: block; font-size: clamp(24px, 3vw, 46px); font-weight: 800; font-variant-numeric: tabular-nums; color: #ffe03a; }
+#hud-rings { display: block; font-size: clamp(24px, 3vw, 46px); font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
 .hud-rings.bump { animation: ring-pulse 0.45s ease-out; }
 @keyframes ring-pulse { 0% { transform: scale(1.18); } 100% { transform: scale(1); } }
 .minimap {
