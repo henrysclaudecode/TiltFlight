@@ -1,11 +1,12 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane through a grey block city. Two modes:
+phone to fly an orange-and-blue plane through a 2.8 km grey block city. Two modes:
 
 - **Free Flight:** see how long you can last without crashing.
-- **Time Trial:** race through 22 yellow rings and a gold finish gate on one of three
-  courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard).
+- **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
+  courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard), against
+  a see-through ghost of your best run.
 
 ## What you need
 
@@ -58,6 +59,12 @@ ring glows, the one after is dimmer. Miss one and you have to go back for it
 (or press Rewind) before the next one counts. An arrow at the screen edge points
 to the next ring when it's out of view, and the minimap shows the course ahead.
 Crashing or ending the run saves no time.
+
+**Ghost Race:** once you finish a course, your best run is replayed as a
+see-through white plane (and a white dot on the minimap) every time you fly it.
+At each ring a green "−0.8 s" or red "+1.2 s" shows if you're ahead or behind,
+and the finish screen ranks You vs Ghost. Turn the ghost on/off on the Time
+Trial course list.
 
 The main menu shows your best Free Flight time and your best time on each
 course next to the crown. Best Records has a tab for each (left/right to switch)

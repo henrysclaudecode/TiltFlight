@@ -355,3 +355,42 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
 .over-time.void { color: var(--muted); text-decoration: line-through; opacity: 0.7; }
 .over-note { color: var(--muted); font-size: clamp(16px, 1.6vw, 24px); margin-top: 0.6vh; }
 .over-note:empty { display: none; }
+
+/* v3: ghost race ------------------------------------------------------ */
+.hud-gap {
+  position: absolute;
+  top: calc(2.5vh + clamp(70px, 8vw, 110px));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(22px, 2.6vw, 40px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 0.4vh 1.2vw;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.hud-gap.ahead { color: #4ade80; }
+.hud-gap.behind { color: #ff6b6b; }
+
+.over-board {
+  list-style: none;
+  margin: 1.4vh auto 0;
+  padding: 0;
+  max-width: 380px;
+  font-size: clamp(16px, 1.7vw, 24px);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.over-board li {
+  display: grid;
+  grid-template-columns: 2em 1fr auto 4.5em;
+  gap: 0.6em;
+  padding: 0.35em 0.6em;
+  border-radius: 10px;
+}
+.over-board li.you { background: rgba(255, 122, 26, 0.18); font-weight: 800; }
+.over-board li.ghost { color: var(--muted); }
+.over-board .rank { color: var(--muted); }
+.over-board .gap { text-align: right; }
+.over-board .gap.ahead { color: #4ade80; }
+.over-board .gap.behind { color: #ff6b6b; }

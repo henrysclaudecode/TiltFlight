@@ -33,10 +33,19 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
-const BOUNDARY = 770;             // past this the plane is steered back
+const BOUNDARY = 1470;            // past this the plane is steered back
 const PLANE_RADIUS = 3.2;         // collision radius, m
-const SPAWN = { x: 0, y: 95, z: 860, yaw: 0 };
-const RECORDS_KEY = 'tiltflight.records.v1';
+const SPAWN = { x: 0, y: 95, z: 1560, yaw: 0 };
+const RECORDS_KEY = 'tiltflight.records.v3';
+const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
+const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
+
+// v3 changed the city and courses: clear every time saved by v1/v2 once.
+try {
+  Object.keys(localStorage)
+    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+)\.v1$/.test(k))
+    .forEach((k) => localStorage.removeItem(k));
+} catch (_) { /* storage blocked */ }
 
 const DEG = Math.PI / 180;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -54,10 +63,10 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 const SKY = new THREE.Color(0xb9d3ea);
 scene.background = SKY;
-scene.fog = new THREE.Fog(SKY, 350, 1700);
+scene.fog = new THREE.Fog(SKY, 450, 2300);
 
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 4000);
-camera.position.set(0, 140, 1050);
+camera.position.set(0, 300, 1900);
 
 scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x6f6a62, 1.35));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -399,8 +408,8 @@ function placeChaseCamera(snap, dt = 0.016) {
 let orbitAngle = 0;
 function orbitCamera(dt) {
   orbitAngle += dt * 0.05;
-  const r = 1050;
-  camera.position.set(Math.sin(orbitAngle) * r, 260, Math.cos(orbitAngle) * r);
+  const r = 1750;
+  camera.position.set(Math.sin(orbitAngle) * r, 430, Math.cos(orbitAngle) * r);
   camera.up.set(0, 1, 0);
   camera.lookAt(0, 40, 0);
 }
@@ -429,6 +438,69 @@ const ringGroups = new Map(); // course id -> { group, meshes }
     ringGroups.set(c.id, { group, meshes });
   });
 })();
+
+// ---------------------------------------------------------------------------
+// Ghost: a see-through replay of your best run on the course
+// ---------------------------------------------------------------------------
+const ghostPlane = buildPlane();
+ghostPlane.rotation.order = 'YXZ';
+const ghostMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false });
+ghostPlane.traverse((o) => { if (o.isMesh) o.material = ghostMat; });
+ghostPlane.visible = false;
+scene.add(ghostPlane);
+
+const ghostKey = (id) => `tiltflight.ghost.${id}.v3`;
+let ghostOn = (() => { try { return localStorage.getItem(GHOST_SETTING_KEY) !== 'off'; } catch (_) { return true; } })();
+let ghost = null; // { t, f: [x,y,z,yaw,pitch,roll, ...] every GHOST_SAMPLE s, rings: [time at each ring] }
+let rec = null;   // the run being recorded, same shape
+
+function loadGhost(id) {
+  try {
+    const g = JSON.parse(localStorage.getItem(ghostKey(id)) || 'null');
+    return g && typeof g.t === 'number' && Array.isArray(g.f) && Array.isArray(g.rings) ? g : null;
+  } catch (_) {
+    return null;
+  }
+}
+function saveGhost(id, g) {
+  try { localStorage.setItem(ghostKey(id), JSON.stringify(g)); } catch (_) { /* storage full or blocked */ }
+}
+function toggleGhost() {
+  ghostOn = !ghostOn;
+  try { localStorage.setItem(GHOST_SETTING_KEY, ghostOn ? 'on' : 'off'); } catch (_) { /* storage blocked */ }
+  renderCourses();
+}
+const racingGhost = () => gameMode === 'trial' && ghostOn && !!ghost;
+
+function recordFrame() {
+  while (rec && flight.time >= rec.f.length / 6 * GHOST_SAMPLE) {
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    rec.f.push(r1(flight.pos.x), r1(flight.pos.y), r1(flight.pos.z), r3(flight.yaw), r3(flight.pitch), r3(flight.roll));
+  }
+}
+
+// Place the ghost where it was at time t of its run.
+function updateGhost() {
+  const show = racingGhost() && ['center', 'countdown', 'flight', 'rewinding', 'crashing', 'paused'].includes(state)
+    && flight.time <= ghost.t;
+  ghostPlane.visible = show;
+  if (!show) return;
+  const frames = ghost.f.length / 6;
+  const u = flight.time / GHOST_SAMPLE;
+  const k = Math.min(Math.floor(u), frames - 1);
+  const k2 = Math.min(k + 1, frames - 1);
+  let f = Math.min(u - k, 1);
+  const a = ghost.f.slice(k * 6, k * 6 + 6);
+  const b = ghost.f.slice(k2 * 6, k2 * 6 + 6);
+  // A rewind in the ghost's run is a jump: don't slide across it.
+  if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) > 30) f = f < 0.5 ? 0 : 1;
+  const lerp = (i) => a[i] + (b[i] - a[i]) * f;
+  ghostPlane.position.set(lerp(0), lerp(1), lerp(2));
+  const yaw = a[3] + wrapAngle(b[3] - a[3]) * f;
+  ghostPlane.rotation.set(lerp(4), yaw, -lerp(5));
+  ghostPlane.userData.prop.rotation.z += 0.6;
+}
 
 let gameMode = 'free';   // 'free' | 'trial'
 let course = null;       // the course being flown in a trial
@@ -460,6 +532,8 @@ function checkRing(a, b) {
   const dist = Math.hypot(crossPoint.x - r.pos.x, crossPoint.y - r.pos.y, crossPoint.z - r.pos.z);
   if (dist > (r.gate ? GATE_HIT_RADIUS : RING_HIT_RADIUS)) return;
   ringIndex++;
+  if (rec) rec.rings.push(Math.round(flight.time * 1000) / 1000);
+  if (racingGhost() && typeof ghost.rings[ringIndex - 1] === 'number') showGap(flight.time - ghost.rings[ringIndex - 1]);
   if (r.gate) {
     finishTrial();
     return;
@@ -480,7 +554,7 @@ function rewindPoint() {
 // ---------------------------------------------------------------------------
 // Records (saved in this browser)
 // ---------------------------------------------------------------------------
-const trialKey = (id) => `tiltflight.trial.${id}.v1`;
+const trialKey = (id) => `tiltflight.trial.${id}.v3`;
 
 function loadList(key) {
   try {
@@ -624,6 +698,10 @@ function renderCourses() {
       + `<span class="course-best">${bestTrial(c.id)}</span>`;
     list.appendChild(li);
   });
+  const g = document.createElement('li');
+  g.className = 'setting';
+  g.innerHTML = `Ghost <span class="setting-value"><span class="arrow">&#9664;</span><span id="ghost-setting">${ghostOn ? 'On' : 'Off'}</span><span class="arrow">&#9654;</span></span>`;
+  list.appendChild(g);
   const back = document.createElement('li');
   back.textContent = 'Back';
   list.appendChild(back);
@@ -672,6 +750,19 @@ function renderOver() {
   $('over-note').textContent = trial && !lastRun.finished ? 'No time saved' : '';
   $('over-best').classList.toggle('hidden', !lastRun.best);
   $('over-rewinds').textContent = trial && lastRun.finished ? `Rewinds: ${lastRun.rewinds}` : '';
+  const board = $('over-board');
+  board.innerHTML = '';
+  if (trial && lastRun.finished && lastRun.ghostTime != null) {
+    const diff = lastRun.time - lastRun.ghostTime;
+    const rows = [
+      { who: 'You', t: lastRun.time, gap: `${diff <= 0 ? '−' : '+'}${Math.abs(diff).toFixed(1)} s`, you: true },
+      { who: 'Ghost', t: lastRun.ghostTime, gap: '' },
+    ].sort((x, y) => x.t - y.t);
+    board.innerHTML = rows.map((r, i) => `<li class="${r.you ? 'you' : 'ghost'}"><span class="rank">${i + 1}.</span>`
+      + `<span class="who">${r.who}</span><span class="time">${formatTime(r.t)}</span>`
+      + `<span class="gap ${diff <= 0 ? 'ahead' : 'behind'}">${r.gap}</span></li>`).join('');
+  }
+  board.classList.toggle('hidden', !board.children.length);
   const options = trial
     ? [['retry', 'Retry'], ['courses', 'Choose course'], ['menu', 'Main menu']]
     : [['again', 'Respawn / Fly again'], ['menu', 'Main menu']];
@@ -688,6 +779,8 @@ function startCentering(resume) {
   if (!resume) {
     ringIndex = 0;
     rewinds = 0;
+    ghost = gameMode === 'trial' ? loadGhost(course.id) : null;
+    rec = gameMode === 'trial' ? { t: 0, f: [], rings: [] } : null;
     resetFlight(gameMode === 'trial' ? course.spawn : SPAWN);
     showRings();
   }
@@ -757,7 +850,13 @@ function endRun(crashed) {
 
 function finishTrial() {
   socket.emit('vibrate', [80, 60, 80, 60, 200]);
-  lastRun = { time: flight.time, crashed: false, finished: true, best: saveTo(trialKey(course.id), flight.time, false), rewinds };
+  const best = saveTo(trialKey(course.id), flight.time, false);
+  if (best && rec) {
+    recordFrame();
+    rec.t = flight.time;
+    saveGhost(course.id, rec);
+  }
+  lastRun = { time: flight.time, crashed: false, finished: true, best, rewinds, ghostTime: racingGhost() ? ghost.t : null };
   overIndex = 0;
   setState('over');
 }
@@ -799,7 +898,12 @@ function onButton(name) {
       break;
     }
     case 'courses': {
-      const count = courses.length + 1;
+      const count = courses.length + 2; // courses, Ghost row, Back
+      const onGhostRow = courseIndex === courses.length;
+      if (onGhostRow && (name === 'left' || name === 'right' || name === 'ok')) {
+        toggleGhost();
+        return;
+      }
       if (name === 'ok') {
         if (courseIndex < courses.length) startTrial(courses[courseIndex]);
         else setState('menu');
@@ -885,6 +989,15 @@ const hud = {
   rings: $('hud-rings'), ringsBox: $('hud-rings-box'), arrow: $('ring-arrow'), map: $('minimap'),
 };
 const mapCtx = hud.map.getContext('2d');
+
+let gapTimer = null;
+function showGap(diff) {
+  const el = $('hud-gap');
+  el.textContent = `${diff <= 0 ? '−' : '+'}${Math.abs(diff).toFixed(1)} s`;
+  el.className = `hud-gap ${diff <= 0 ? 'ahead' : 'behind'}`;
+  clearTimeout(gapTimer);
+  gapTimer = setTimeout(() => el.classList.add('hidden'), 2000);
+}
 
 function pulseCounter() {
   hud.ringsBox.classList.remove('bump');
@@ -973,6 +1086,12 @@ function drawMinimap() {
     g.fillStyle = r.gate ? '#ff9a1f' : (i === ringIndex ? '#ffe03a' : 'rgba(255, 224, 58, 0.45)');
     g.fill();
   });
+  if (ghostPlane.visible) {
+    g.beginPath();
+    g.arc(ghostPlane.position.x, ghostPlane.position.z, 6 / k, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff';
+    g.fill();
+  }
   g.restore();
   // The plane: always in the middle, pointing up.
   g.beginPath();
@@ -1039,6 +1158,10 @@ function frame() {
     orbitCamera(dt);
   }
 
+  if (gameMode === 'trial' && (state === 'flight' || state === 'rewinding')) recordFrame();
+  updateGhost();
+  if (!RUN_VIEW_STATES.includes(state)) $('hud-gap').classList.add('hidden');
+
   // The next ring gently pulses.
   if (gameMode === 'trial' && course && course.rings[ringIndex]) {
     const m = ringGroups.get(course.id).meshes[ringIndex];
@@ -1064,6 +1187,7 @@ window.__tiltFlight = {
   get input() { return { ...input }; },
   buildingCount: buildings.length,
   get trial() { return { mode: gameMode, course: course && course.id, ringIndex, rewinds, total: course ? course.rings.length : 0 }; },
+  get ghost() { return { on: ghostOn, has: !!ghost, visible: ghostPlane.visible, t: ghost && ghost.t, x: ghostPlane.position.x, z: ghostPlane.position.z, frames: rec ? rec.f.length / 6 : 0 }; },
   courses: courses.map((c) => ({ id: c.id, rings: c.rings.map((r) => ({ pos: r.pos, normal: r.normal, gate: r.gate })) })),
   // Test only: place the plane (used to check ring detection without flying).
   teleport(x, y, z, yaw) { flight.pos.set(x, y, z); flight.yaw = yaw; flight.pitch = 0; flight.roll = 0; },

@@ -1,7 +1,7 @@
 // Shared world data: the city layout and the time-trial courses.
 // No Three.js in here, so the same code can be checked from Node.
 
-export const CITY_HALF = 700;      // city spans -700..700 m
+export const CITY_HALF = 1400;     // city spans -1400..1400 m (2.8 km square)
 export const BLOCK = 100;          // block pitch: street centrelines on every multiple of 100 m
 export const LOT = 72;             // buildable square inside a block (28 m streets)
 export const BLOCKS = (CITY_HALF * 2) / BLOCK;
@@ -41,9 +41,9 @@ export const COURSES = [
     name: 'Downtown Loop',
     difficulty: 'Easy',
     radius: 120,
-    ringCount: 22,
-    points: [
-      [-500, 400, 70], [-500, -400, 70], [0, -400, 70], [0, -100, 70], [500, -100, 70], [500, 400, 70],
+    ringCount: 25,
+    points: [ // city centre
+      [-600, 500, 70], [-600, -400, 70], [0, -400, 70], [0, -100, 70], [500, -100, 70], [500, 500, 70],
     ],
   },
   {
@@ -51,10 +51,10 @@ export const COURSES = [
     name: 'Alley Run',
     difficulty: 'Medium',
     radius: 90,
-    ringCount: 22,
+    ringCount: 25,
     alleys: true,
-    points: [
-      [-350, 350, 38], [-350, -250, 38], [150, -250, 38], [150, 50, 38], [450, 50, 38], [450, 350, 38],
+    points: [ // canyon district, south-west corner
+      [-1250, 1250, 38], [-1250, 550, 38], [-750, 550, 38], [-750, 950, 38], [-450, 950, 38], [-450, 1250, 38],
     ],
   },
   {
@@ -62,11 +62,11 @@ export const COURSES = [
     name: 'Tower Gates',
     difficulty: 'Hard',
     radius: 90,
-    ringCount: 22,
+    ringCount: 25,
     gateEvery: 2, // a pair of tall towers around every 2nd ring
-    points: [
-      [200, 600, 45], [200, 200, 140], [200, -200, 35], [-300, -200, 130], [-300, -600, 30],
-      [150, -600, 145], [600, -600, 55], [600, 0, 150], [600, 600, 45],
+    points: [ // skyscraper district, north-east corner
+      [800, 200, 45], [800, -400, 140], [800, -800, 35], [300, -800, 130], [300, -1200, 30],
+      [750, -1200, 145], [1200, -1200, 55], [1200, -600, 150], [1200, 200, 45],
     ],
   },
 ];
@@ -256,18 +256,55 @@ function courseOverrides(courses) {
     }
     return true;
   }));
-  return { overrides, extras: keep };
+  // Blocks next to a course keep their exact grid place (no stagger), so the
+  // course streets stay as wide as designed.
+  const fixed = new Set();
+  for (const c of courses) {
+    for (let sv = 0; sv < c.path.length; sv += 10) {
+      const p = c.path.pointAt(sv);
+      for (let i = 0; i < BLOCKS; i++) {
+        for (let j = 0; j < BLOCKS; j++) {
+          const dx = Math.max(Math.abs(p.x - blockCenter(i)) - LOT / 2, 0);
+          const dz = Math.max(Math.abs(p.z - blockCenter(j)) - LOT / 2, 0);
+          if (dx < 25 && dz < 25) fixed.add(`${i},${j}`);
+        }
+      }
+    }
+  }
+  return { overrides, extras: keep, fixed };
+}
+
+// Shift a block's buildings up to STAGGER m off the grid, keeping them inside
+// LOT + 2 * STAGGER_EDGE so streets never drop below 28 - 2 * STAGGER_EDGE m.
+const STAGGER = 8;
+const STAGGER_EDGE = 4;
+function stagger(group, cx, cz, r1, r2) {
+  if (!group.length) return;
+  const lim = LOT / 2 + STAGGER_EDGE;
+  const minX = Math.min(...group.map((b) => b.x - b.w / 2)) - cx;
+  const maxX = Math.max(...group.map((b) => b.x + b.w / 2)) - cx;
+  const minZ = Math.min(...group.map((b) => b.z - b.d / 2)) - cz;
+  const maxZ = Math.max(...group.map((b) => b.z + b.d / 2)) - cz;
+  const pick = (r, lo, hi) => {
+    const want = (r * 2 - 1) * STAGGER;
+    return Math.max(Math.max(-STAGGER, -lim - lo), Math.min(Math.min(STAGGER, lim - hi), want));
+  };
+  const ox = pick(r1, minX, maxX);
+  const oz = pick(r2, minZ, maxZ);
+  group.forEach((b) => { b.x += ox; b.z += oz; });
 }
 
 export function buildCity(courses) {
   const rand = seededRandom(20261202);
-  const { overrides, extras } = courseOverrides(courses);
+  const { overrides, extras, fixed } = courseOverrides(courses);
   const buildings = [];
 
   // Plazas: open blocks with a pair of tall towers and a gap to fly through.
-  const plazas = new Map([
-    ['3,3', 'x'], ['10,4', 'z'], ['6,9', 'x'], ['2,11', 'z'], ['11,11', 'x'], ['7,1', 'z'], ['12,7', 'z'],
-  ]);
+  const plazas = new Map();
+  const prand = seededRandom(7331);
+  while (plazas.size < 28) {
+    plazas.set(`${Math.floor(prand() * BLOCKS)},${Math.floor(prand() * BLOCKS)}`, prand() < 0.5 ? 'x' : 'z');
+  }
 
   for (let i = 0; i < BLOCKS; i++) {
     for (let j = 0; j < BLOCKS; j++) {
@@ -307,6 +344,8 @@ export function buildCity(courses) {
         continue;
       }
 
+      // Normal blocks: build them, then shift the whole block off the grid.
+      const startIdx = buildings.length;
       if (style < 0.3) {
         buildings.push({ x: cx, z: cz, w: 46 + next() * 24, d: 46 + next() * 24, h: h() });
       } else if (style < 0.62) {
@@ -337,6 +376,9 @@ export function buildCity(courses) {
       } else {
         buildings.push({ x: cx, z: cz, w: 60, d: 60, h: 20 + next() * 25 });
       }
+      const r1 = next();
+      const r2 = next();
+      if (!fixed.has(key)) stagger(buildings.slice(startIdx), cx, cz, r1, r2);
     }
   }
   return buildings.concat(extras);
