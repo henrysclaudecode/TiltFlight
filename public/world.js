@@ -194,7 +194,8 @@ export function buildCourses() {
 }
 
 // ---------------------------------------------------------------------------
-// City: no grid. Buildings of every size, height and angle are scattered and
+// City: no grid. Buildings of every size and height are scattered (all square
+// to the city, but at any position) and
 // packed in a seeded (fixed) layout, leaving only the course paths open.
 // A building is { x, z, w, d, h, rot, y0 }: a box w (local x) by d (local z),
 // rotated by `rot` around the vertical, from height y0 (0, or the top of the
@@ -293,7 +294,7 @@ function gateTowers(courses) {
           x: r.pos.x + (side.x / l) * off * sgn,
           z: r.pos.z + (side.z / l) * off * sgn,
           w: GATE_TOWER_SIZE, d: GATE_TOWER_SIZE, h: GATE_TOWER_HEIGHT,
-          rot: Math.atan2(r.normal.x, r.normal.z), y0: 0, gateTower: true,
+          rot: 0, y0: 0, gateTower: true,
         });
       }
     });
@@ -336,9 +337,8 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
   // the rest anything from low blocks to mid-rise.
   const height = () => {
     const r = rand();
-    if (r < 0.5) return 180 + rand() * 40;
-    if (r < 0.78) return 85 + rand() * 90;
-    return 25 + rand() * 60;
+    if (r < 0.6) return 180 + rand() * 40;   // tall: can't fly over
+    return 80 + rand() * 95;                 // mid-rise (short ones come later)
   };
 
   const ATTEMPTS = 90000;
@@ -354,7 +354,7 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
       x: (rand() * 2 - 1) * EDGE,
       z: (rand() * 2 - 1) * EDGE,
       w, d,
-      rot: rand() * Math.PI,
+      rot: 0, // square to the city, but placed anywhere (no grid)
       y0: 0,
       h: 0,
     };
@@ -405,13 +405,37 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
   }
 
   if (plug) plugSightlines();
+  addShortBuildings();
+
+  // Short buildings (15-65 m) fill the space left between the others. They sit
+  // below normal flying height, so they can be closer together.
+  function addShortBuildings() {
+    for (let n = 0; n < 80000; n++) {
+      const w = 10 + rand() * 24;
+      const d = 10 + rand() * 24;
+      const b = { x: (rand() * 2 - 1) * EDGE, z: (rand() * 2 - 1) * EDGE, w, d, rot: 0, y0: 0, h: 12 + rand() * 50 };
+      const gap = 5 + rand() * 2.5; // 10-15 m from anything
+      const R = Math.hypot(w, d) / 2;
+      if (corners(b, 0).some(([x, z]) => Math.abs(x) > EDGE || Math.abs(z) > EDGE)) continue;
+      let bad = false;
+      for (const p of pathHash.near(b.x, b.z, R + maxClear + 5)) {
+        if (footprintDistance(b, p.x, p.z) < p.clear) { bad = true; break; }
+      }
+      if (bad) continue;
+      const cs = corners(b, gap);
+      for (const o of placedHash.near(b.x, b.z, R + gap + 60)) {
+        if (overlaps(b, cs, o, corners(o, Math.min(o.gap, gap)))) { bad = true; break; }
+      }
+      if (!bad) add(b, gap);
+    }
+  }
 
   // Fill any long straight sightline: walk rays across the city at several
   // heights and drop an extra building wherever a ray runs too far unblocked.
   function plugSightlines() {
     // Longest allowed straight run at each height: short in the streets, longer
     // near the altitude ceiling where you're above most rooftops (never across the city).
-    const MAX_RUNS = { 50: 480, 95: 480, 140: 650, 172: 900 };
+    const MAX_RUNS = { 95: 480, 140: 650, 172: 900 };
     let MAX_RUN = 480;
     const solids = makeHash(); // everything that blocks a ray (bases and tiers)
     const addSolid = (b) => solids.add(b, b.x, b.z, Math.hypot(b.w, b.d) / 2);
@@ -429,8 +453,8 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
         const size = k < 7 ? 18 + rand() * 24 : 11 + rand() * 10;
         const b = {
           x: x + (rand() * 2 - 1) * 25, z: z + (rand() * 2 - 1) * 25,
-          w: size, d: size * (0.7 + rand() * 0.6), rot: rand() * Math.PI, y0: 0,
-          h: alt + 12 + rand() * Math.max(0, 220 - alt - 12),
+          w: size, d: size * (0.7 + rand() * 0.6), rot: 0, y0: 0,
+          h: alt < 60 ? alt + 12 + rand() * 50 : alt + 12 + rand() * Math.max(0, 220 - alt - 12),
         };
         const gap = 11; // plugged gaps stay at least 22 m wide
         const R = Math.hypot(b.w, b.d) / 2;
@@ -453,48 +477,64 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
     };
     // A long run that skims over a shorter building: make the one nearest the
     // middle of the run tall enough to block it.
-    const raiseAlong = (x, z, dx, dz, alt) => {
+    const raiseAlong = (x, z, dx, dz, alt, allowShort = false) => {
       let best = null;
       let bestScore = Infinity;
       for (let t = 0; t <= MAX_RUN; t += 6) {
         const px = x - dx * t;
         const pz = z - dz * t;
         for (const b of solids.near(px, pz, 0)) {
-          if (b.isTier || b.h >= alt || footprintDistance(b, px, pz) > 0) continue;
+          if (b.isTier || b.h >= alt || (!allowShort && b.h < 75) || footprintDistance(b, px, pz) > 0) continue;
           const score = Math.abs(t - MAX_RUN / 2);
           if (score < bestScore) { bestScore = score; best = b; }
         }
       }
       if (!best) return false;
-      const target = alt + 12 + rand() * Math.max(0, 220 - alt - 12); // just enough, or taller
+      // just enough, or taller (a short building only goes up just enough)
+      const target = alt + 12 + rand() * (allowShort ? 25 : Math.max(0, 220 - alt - 12));
       if (best.tierTop) best.tierTop.h = target; else best.h = target;
       return true;
     };
 
+    let plugs = 0;
+    let longest = 0;
+    const walk = (ox, oz, dx, dz, alt) => {
+      let run = 0;
+      for (let d = 0; d < 4000; d += 6) {
+        const x = ox + dx * d;
+        const z = oz + dz * d;
+        if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) break;
+        if (blocks(x, alt, z)) { run = 0; continue; }
+        run += 6;
+        if (run > longest) longest = run;
+        if (run > MAX_RUN) {
+          if (raiseAlong(x, z, dx, dz, alt) || tryPlace(x - dx * MAX_RUN / 2, z - dz * MAX_RUN / 2, alt)
+              || raiseAlong(x, z, dx, dz, alt, true)) plugs++;
+          run = 0;
+        }
+      }
+    };
+
     for (let round = 0; round < 10; round++) {
-      let plugs = 0;
-      let longest = 0;
-      for (const alt of [50, 95, 140, 172]) {
+      plugs = 0;
+      longest = 0;
+      for (const alt of [95, 140, 172]) {
         MAX_RUN = MAX_RUNS[alt];
+        // Buildings are square to the city, so lanes along x and z are the
+        // likeliest long runs: scan every one, 7 m apart, both ways.
+        for (let off = -EDGE + (round % 7); off <= EDGE; off += 7) {
+          walk(-EDGE, off, 1, 0, alt);
+          walk(EDGE, off, -1, 0, alt);
+          walk(off, -EDGE, 0, 1, alt);
+          walk(off, EDGE, 0, -1, alt);
+        }
         for (let ox = -1350 + round * 37; ox <= 1350; ox += 100) {
           for (let oz = -1350 + round * 53; oz <= 1350; oz += 100) {
             for (let a = 0; a < 24; a++) {
               const ang = (a / 24) * Math.PI * 2 + round * 0.13;
               const dx = Math.sin(ang);
               const dz = Math.cos(ang);
-              let run = 0;
-              for (let d = 0; d < 4000; d += 6) {
-                const x = ox + dx * d;
-                const z = oz + dz * d;
-                if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) break;
-                if (blocks(x, alt, z)) { run = 0; continue; }
-                run += 6;
-                if (run > longest) longest = run;
-                if (run > MAX_RUN) {
-                  if (raiseAlong(x, z, dx, dz, alt) || tryPlace(x - dx * MAX_RUN / 2, z - dz * MAX_RUN / 2, alt)) plugs++;
-                  run = 0;
-                }
-              }
+              walk(ox, oz, dx, dz, alt);
             }
           }
         }
