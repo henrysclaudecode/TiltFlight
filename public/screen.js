@@ -36,14 +36,14 @@ const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
 const BOUNDARY = 1470;            // past this the plane is steered back
 const PLANE_RADIUS = 3.2;         // collision radius, m
 const SPAWN = { x: 0, y: 95, z: 1560, yaw: 0 };
-const RECORDS_KEY = 'tiltflight.records.v3';
+const RECORDS_KEY = 'tiltflight.records.v4';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 
-// v3 changed the city and courses: clear every time saved by v1/v2 once.
+// The city and courses changed: clear times and ghosts saved by older versions.
 try {
   Object.keys(localStorage)
-    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+)\.v1$/.test(k))
+    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+|ghost\.[a-z]+)\.v[123]$/.test(k))
     .forEach((k) => localStorage.removeItem(k));
 } catch (_) { /* storage blocked */ }
 
@@ -468,7 +468,7 @@ ghostPlane.traverse((o) => { if (o.isMesh) o.material = ghostMat; });
 ghostPlane.visible = false;
 scene.add(ghostPlane);
 
-const ghostKey = (id) => `tiltflight.ghost.${id}.v3`;
+const ghostKey = (id) => `tiltflight.ghost.${id}.v4`;
 let ghostOn = (() => { try { return localStorage.getItem(GHOST_SETTING_KEY) !== 'off'; } catch (_) { return true; } })();
 let ghost = null; // { t, f: [x,y,z,yaw,pitch,roll, ...] every GHOST_SAMPLE s, rings: [time at each ring] }
 let rec = null;   // the run being recorded, same shape
@@ -573,7 +573,7 @@ function rewindPoint() {
 // ---------------------------------------------------------------------------
 // Records (saved in this browser)
 // ---------------------------------------------------------------------------
-const trialKey = (id) => `tiltflight.trial.${id}.v3`;
+const trialKey = (id) => `tiltflight.trial.${id}.v4`;
 
 function loadList(key) {
   try {
