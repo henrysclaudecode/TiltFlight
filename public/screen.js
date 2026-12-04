@@ -408,8 +408,8 @@ function orbitCamera(dt) {
 // ---------------------------------------------------------------------------
 // Time trial rings
 // ---------------------------------------------------------------------------
-const RING_COLOR = 0x3de8ff;
-const GATE_COLOR = 0xffc23a;
+const RING_COLOR = 0xffe03a; // yellow rings
+const GATE_COLOR = 0xff9a1f; // deeper gold finish gate, so it stands out from the rings
 const ringGroups = new Map(); // course id -> { group, meshes }
 (function buildRings() {
   const ringGeo = new THREE.TorusGeometry(RING_RADIUS, 0.75, 10, 48);
@@ -970,7 +970,7 @@ function drawMinimap() {
     if (i < ringIndex) return;
     g.beginPath();
     g.arc(r.pos.x, r.pos.z, (i === ringIndex ? 7 : 4) / k, 0, Math.PI * 2);
-    g.fillStyle = r.gate ? '#ffc23a' : (i === ringIndex ? '#3de8ff' : 'rgba(61, 232, 255, 0.45)');
+    g.fillStyle = r.gate ? '#ff9a1f' : (i === ringIndex ? '#ffe03a' : 'rgba(255, 224, 58, 0.45)');
     g.fill();
   });
   g.restore();

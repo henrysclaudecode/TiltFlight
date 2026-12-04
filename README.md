@@ -4,7 +4,7 @@ A big-screen browser flight game where your phone is the controller. Tilt the
 phone to fly an orange-and-blue plane through a grey block city. Two modes:
 
 - **Free Flight:** see how long you can last without crashing.
-- **Time Trial:** race through 22 rings and a gold finish gate on one of three
+- **Time Trial:** race through 22 yellow rings and a gold finish gate on one of three
   courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard).
 
 ## What you need
