@@ -31,13 +31,13 @@ const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
-const COURSE_VER = { seine: 1, vendome: 1, montmartre: 1 };
+const COURSE_VER = { seine: 1, honore: 1, marais: 1 };
 
 // The game moved to Paris: clear times, ghosts and race results saved for the old city.
 try {
   Object.keys(localStorage)
     .filter((k) => /^tiltflight\.records\.v[1-5]$/.test(k)
-      || /^tiltflight\.(trial|ghost|race)\.(downtown|alley|towers)\./.test(k))
+      || /^tiltflight\.(trial|ghost|race)\.(downtown|alley|towers|vendome|montmartre)\./.test(k))
     .forEach((k) => localStorage.removeItem(k));
 } catch (_) { /* storage blocked */ }
 
@@ -1190,7 +1190,7 @@ function drawMinimap() {
     const p = samples[i];
     if (i === 0) g.moveTo(p.x, p.z); else g.lineTo(p.x, p.z);
   }
-  g.closePath();
+  if (!course.path.open) g.closePath();
   g.lineWidth = 7 / k;
   g.strokeStyle = 'rgba(255, 255, 255, 0.35)';
   g.stroke();
@@ -1237,7 +1237,8 @@ function syncRivals() {
   if (!race) return;
   race.bots.forEach((b, i) => {
     const g = rivalPlanes[i];
-    g.visible = b.status !== 'crashed';
+    // on a point-to-point course a finished rival flies on past the end, out of sight
+    g.visible = b.status !== 'crashed' && !(course.path.open && b.finish != null && race.t > b.finish + 1.5);
     g.position.set(b.p.pos.x, b.p.pos.y, b.p.pos.z);
     g.rotation.set(b.p.pitch, b.p.yaw, -b.p.roll);
     setSeeThrough(g, b.status === 'wait' || race.t < b.protUntil);

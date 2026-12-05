@@ -21,14 +21,17 @@ export function seededRandom(seed) {
 export function buildPath(course) {
   const pts = course.points.map(([x, z, y, r]) => ({ x, z, y, r: r || course.radius }));
   const n = pts.length;
+  const open = course.loop === false; // a point-to-point course: start at the first point, finish at the last
   const norm = (dx, dz) => { const l = Math.hypot(dx, dz) || 1; return { x: dx / l, z: dz / l }; };
 
   // Work out each vertex's fillet (rounded corner).
   const verts = pts.map((p, i) => {
     const prev = pts[(i - 1 + n) % n];
     const next = pts[(i + 1) % n];
-    const din = norm(p.x - prev.x, p.z - prev.z);
-    const dout = norm(next.x - p.x, next.z - p.z);
+    let din = norm(p.x - prev.x, p.z - prev.z);
+    let dout = norm(next.x - p.x, next.z - p.z);
+    if (open && i === 0) din = dout;
+    if (open && i === n - 1) dout = din;
     const cross = din.x * dout.z - din.z * dout.x;
     const dot = din.x * dout.x + din.z * dout.z;
     const turn = Math.atan2(cross, dot); // signed turn angle
@@ -52,7 +55,7 @@ export function buildPath(course) {
     const steps = Math.max(1, Math.round(len / STEP));
     for (let k = 0; k < steps; k++) samples.push({ x: a.x + (b.x - a.x) * k / steps, z: a.z + (b.z - a.z) * k / steps });
   };
-  for (let k = 0; k < n; k++) {
+  for (let k = 0; k < (open ? n - 1 : n); k++) {
     const v = verts[k];
     const w = verts[(k + 1) % n];
     pushLine(startOf(v), w.turn ? w.t1 : w.p);
@@ -69,6 +72,8 @@ export function buildPath(course) {
     }
   }
 
+  if (open) { vertexAt[0] = 0; vertexAt[n - 1] = samples.length; samples.push({ x: pts[n - 1].x, z: pts[n - 1].z }); }
+
   // Arc length and altitude (linear between vertices along the path).
   let s = 0;
   samples.forEach((p, i) => {
@@ -76,9 +81,16 @@ export function buildPath(course) {
     p.s = s;
   });
   const last = samples[samples.length - 1];
-  const length = s + Math.hypot(samples[0].x - last.x, samples[0].z - last.z);
+  const length = open ? s : s + Math.hypot(samples[0].x - last.x, samples[0].z - last.z);
   const vs = pts.map((p, i) => ({ s: samples[vertexAt[i]].s, y: p.y })).sort((a, b) => a.s - b.s);
   const altitudeAt = (sv) => {
+    if (open) {
+      for (let i = 0; i + 1 < vs.length; i++) {
+        const a = vs[i]; const b = vs[i + 1];
+        if (sv <= b.s) return a.y + (b.y - a.y) * ((sv - a.s) / (b.s - a.s || 1));
+      }
+      return vs[vs.length - 1].y;
+    }
     for (let i = 0; i < vs.length; i++) {
       const a = vs[i];
       const b = vs[(i + 1) % vs.length];
@@ -90,7 +102,17 @@ export function buildPath(course) {
   };
   samples.forEach((p) => { p.y = altitudeAt(p.s); });
 
+  const ends = open && (() => {
+    const a = samples[0]; const a2 = samples[Math.min(3, samples.length - 1)];
+    const b = samples[samples.length - 1]; const b2 = samples[Math.max(0, samples.length - 4)];
+    const la = Math.hypot(a2.x - a.x, a2.z - a.z) || 1; const lb = Math.hypot(b.x - b2.x, b.z - b2.z) || 1;
+    return { a, b, ax: (a2.x - a.x) / la, az: (a2.z - a.z) / la, bx: (b.x - b2.x) / lb, bz: (b.z - b2.z) / lb };
+  })();
   const pointAt = (sv) => {
+    if (open) { // straight on beyond either end (grid spots behind the start, flying on after the finish)
+      if (sv <= 0) return { x: ends.a.x + ends.ax * sv, y: ends.a.y, z: ends.a.z + ends.az * sv };
+      if (sv >= length) return { x: ends.b.x + ends.bx * (sv - length), y: ends.b.y, z: ends.b.z + ends.bz * (sv - length) };
+    }
     sv = ((sv % length) + length) % length;
     let lo = 0;
     let hi = samples.length - 1;
@@ -107,22 +129,23 @@ export function buildPath(course) {
     const l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1;
     return { x: (b.x - a.x) / l, y: (b.y - a.y) / l, z: (b.z - a.z) / l };
   };
-  return { verts, samples, length, pointAt, tangentAt };
+  return { verts, samples, length, open, pointAt, tangentAt };
 }
 
 // Rings: the spawn is at the start of the path, the gold gate 70 m along it,
 // ring 1 at 150 m, and the rest spread evenly round the loop. The gate is
 // flown through last, after coming all the way round.
+// On a point-to-point course the gold gate is the finish, at the far end.
 export function buildRings(course, path) {
   const normal = course.ringCount - 1;
   const first = 150;
-  const lastS = path.length - 90;
+  const lastS = path.length - (path.open ? 150 : 90);
   const rings = [];
   for (let k = 0; k < normal; k++) {
     const s = first + (lastS - first) * (k / (normal - 1));
     rings.push({ s, pos: path.pointAt(s), normal: path.tangentAt(s), gate: false });
   }
-  const gs = 70;
+  const gs = path.open ? path.length - 30 : 70;
   rings.push({ s: gs, pos: path.pointAt(gs), normal: path.tangentAt(gs), gate: true });
   return rings;
 }

@@ -5,10 +5,12 @@ phone to fly an orange-and-blue plane. Three modes:
 
 - **Free Flight:** fly over Paris (everything inside the Boulevard Périphérique, built from
   OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
-- **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
-  Paris courses (Seine Islands: Easy, round the Ile Saint-Louis; Opera & Vendome: Medium, down real streets
-  with a rooftop hairpin at the Opera; Montmartre Climb: Hard, narrow streets, the Sacre-Coeur and a dive
-  down the Rue des Martyrs), against a see-through ghost of your best run.
+- **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of three
+  Paris courses, against a see-through ghost of your best run:
+  Seine Islands (Easy, a loop round the Ile Saint-Louis), Rue Saint-Honore (Medium, from the
+  Concorde up the Rue Royale and along the whole Rue Saint-Honore at street level) and Marais Needle
+  (Hard, the 7 m wide Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf).
+  Medium and Hard run from A to B.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
   Rookie, Pro or Ace skill. Planes bump each other.
 

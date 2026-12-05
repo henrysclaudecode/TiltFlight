@@ -119,12 +119,12 @@ export function prepareCourse(course, hits) {
     minus[i] = reach(-1);
     yaw[i] = Math.atan2(-t.x, -t.z);
   }
-  const ringU = course.rings.map((r) => (r.gate ? L + r.s : r.s));
-  course.race = { L, n, plus, minus, yaw, ringU };
+  const ringU = course.rings.map((r) => (r.gate && !course.path.open ? L + r.s : r.s));
+  course.race = { L, n, plus, minus, yaw, ringU, open: course.path.open };
   return course.race;
 }
 
-const idx = (cr, u) => ((Math.round(u / STEP) % cr.n) + cr.n) % cr.n;
+const idx = (cr, u) => (cr.open ? Math.max(0, Math.min(cr.n - 1, Math.round(u / STEP))) : ((Math.round(u / STEP) % cr.n) + cr.n) % cr.n);
 const yawAt = (cr, u) => cr.yaw[idx(cr, u)];
 function frameAt(course, u) {
   const p = course.path.pointAt(u);

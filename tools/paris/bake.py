@@ -2,6 +2,7 @@
 # into the game's data files in public/paris/.
 # Usage: python3 tools/paris/bake.py <paris.pickle> <terrarium dir>
 # Terrain tiles: https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/{x}/{y}.png
+from shapely.ops import unary_union
 import sys, os, re, math, json, pickle, struct, zlib
 from collections import defaultdict
 import numpy as np
@@ -190,7 +191,7 @@ FLATROOF = [hexc(h) for h in ('#aaa69f', '#b3afa7', '#a19e99', '#b8b2a8')]
 LEAD = hexc('#7f8791')
 MATERIAL_ROOF = {'slate': SLATE, 'zinc': hexc('#8a8e96'), 'metal': hexc('#8d9198'), 'metal_sheet': hexc('#8d9198'),
                  'copper': hexc('#6fa38b'), 'roof_tiles': hexc('#a5634b'), 'tile': hexc('#a5634b'), 'tiles': hexc('#a5634b'),
-                 'clay': hexc('#a5634b'), 'glass': hexc('#9fbfcc'), 'gold': hexc('#c8a446'), 'concrete': hexc('#9c9a95'),
+                 'clay': hexc('#a5634b'), 'glass': hexc('#93a6ae'), 'gold': hexc('#c8a446'), 'concrete': hexc('#9c9a95'),
                  'gravel': hexc('#8f8d8a'), 'tar_paper': hexc('#77777a'), 'asphalt': hexc('#77777a'), 'grass': hexc('#7e9a5e'),
                  'plants': hexc('#7e9a5e'), 'lead': LEAD, 'stone': hexc('#b9b2a4')}
 MATERIAL_WALL = {'brick': BRICK, 'glass': GLASS, 'concrete': CONCRETE, 'stone': LIMESTONE, 'limestone': LIMESTONE,
@@ -236,6 +237,8 @@ print('drawn volumes', len(keep))
 
 records = defaultdict(list)
 stats = defaultdict(int)
+# Landmarks whose OSM height is missing or far off (real metres to the roof top)
+HEIGHT_FIX = {3262297: 27.0}  # Palais du Louvre (tagged 3 levels; the wings are ~21 m to the cornice)
 vols = []
 for oid, t, p, is_part in keep:
     b = t.get('building') if t.get('building') not in (None, 'no') else (t.get('building:part') or 'yes')
@@ -243,7 +246,7 @@ for oid, t, p, is_part in keep:
     rs = (t.get('roof:shape') or '').lower()
     lv = num(t.get('building:levels'))
     rl = num(t.get('roof:levels'))
-    h = num(t.get('height'))
+    h = HEIGHT_FIX.get(oid, num(t.get('height')))
     minh = num(t.get('min_height'))
     if minh is None and num(t.get('building:min_level')) is not None:
         minh = num(t.get('building:min_level')) * 3.1
@@ -391,6 +394,30 @@ for k, v in enumerate(vols):
             dropped += 1
         v['minh'] = max(0.0, support - 0.3)
 print('floating parts fixed:', lifted, 'reach down to what is under them,', dropped, 'reach the ground')
+# A free-standing roof (building=roof: a glass courtyard roof, a canopy) that touches
+# walls sits on top of them, flush with the highest one it touches.
+moved = 0
+for k, v in enumerate(vols):
+    if v['b'] != 'roof':
+        continue
+    p = v['p']; ring = p.buffer(1.5 * S)
+    best = None; near = []
+    for i in vtree.query(ring):
+        w = vols[i]
+        if i == k or w['b'] == 'roof' or not w['p'].intersects(ring):
+            continue
+        near.append(w['p'])
+        top = w['wall'] + (w['base'] - v['base']) / S
+        best = top if best is None else max(best, top)
+    if best is not None and best > v['wall']:  # only raise a roof that walls enclose (a courtyard)
+        edge = p.exterior.buffer(1.5 * S)
+        if unary_union(near).intersection(edge).area < 0.5 * edge.area:
+            best = None
+    if best is not None and abs(best - v['wall']) > 0.5:
+        th = v['wall'] - v['minh']
+        v['wall'] = max(1.0, best); v['minh'] = max(0.0, v['wall'] - th)
+        moved += 1
+print('free-standing roofs moved onto their walls:', moved)
 
 for v in vols:
     p = v['p']
