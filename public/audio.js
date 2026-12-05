@@ -14,6 +14,7 @@ export function createAudio() {
   const loops = {};
   const rivals = [];
   let noise = null;
+  let ready = false; // every loop is set up (the files decode one by one)
 
   const curve = (v) => v * v; // sliders feel even to the ear
   const now = () => ctx.currentTime;
@@ -54,6 +55,7 @@ export function createAudio() {
     const wg = ctx.createGain(); wg.gain.value = 0;
     w.connect(wf).connect(wg).connect(flightBus); w.start();
     loops.wind = { src: w, f: wf, g: wg };
+    ready = true;
     music(musicWanted);
   }
 
@@ -75,7 +77,7 @@ export function createAudio() {
   // Called every frame. f: { flying, speed, cruise, boosting, agl, listener: camera position, forward: its direction, rivals: [{ pos, speed, on }] }
   let boostLevel = 0;
   function update(f, dt) {
-    if (!ctx || !buf.prop) return;
+    if (!ready || !loops.prop) return;
     ramp(flightBus.gain, f.flying ? 1 : 0, f.flying ? 0.4 : 0.6);
     const sp = Math.max(0, f.speed) / (f.cruise || 50); // 1 at cruise, ~1.9 at full boost
     boostLevel += ((f.boosting ? 1 : 0) - boostLevel) * Math.min(1, dt / (f.boosting ? 0.15 : 0.5));
@@ -170,5 +172,5 @@ export function createAudio() {
     o.start(t); lfo.start(t); n.start(t); o.stop(t + len + 0.05); lfo.stop(t + len + 0.05); n.stop(t + len + 0.05);
   }
 
-  return { unlock, setVolumes, get volumes() { return { ...vol }; }, get running() { return ok(); }, music, pause, update, ring, beep, ui, finish, newRecord, crash, rewind };
+  return { unlock, setVolumes, get volumes() { return { ...vol }; }, get running() { return ok(); }, get loaded() { return Object.keys(buf); }, music, pause, update, ring, beep, ui, finish, newRecord, crash, rewind };
 }

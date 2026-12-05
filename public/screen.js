@@ -1346,6 +1346,7 @@ $('gate-btn').addEventListener('click', () => {
 const clock = new THREE.Clock();
 const camDir = new THREE.Vector3();
 function frame() {
+  requestAnimationFrame(frame); // scheduled first, so an error below can never freeze the game
   const dt = Math.min(clock.getDelta(), 0.05);
 
   if (state === 'flight') {
@@ -1396,16 +1397,15 @@ function frame() {
 
   const flyingNow = plane.visible && ['flight', 'countdown', 'rewinding'].includes(state) || (state === 'paused' && resumeAfterCenter);
   camera.getWorldDirection(camDir);
-  audio.update({
+  try { audio.update({
     flying: flyingNow, speed: state === 'flight' ? flight.speed : (gameMode === 'free' ? freeCruise() : CRUISE_SPEED), cruise: CRUISE_SPEED,
     boosting: state === 'flight' && flight.boosting, agl: flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z),
     listener: camera.position, forward: camDir,
     rivals: race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : [],
-  }, dt);
+  }, dt); } catch (e) { if (!frame.audioError) { frame.audioError = true; console.error('sound update failed', e); } } // sound never stops the game
   parisWorld.update(camera.position);
   updateSun();
   renderer.render(scene, camera);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
@@ -1420,7 +1420,7 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
-  get audio() { return { running: audio.running, volumes: audio.volumes }; },
+  get audio() { return { running: audio.running, volumes: audio.volumes, loaded: audio.loaded }; },
   get graphics() { return 'high'; },
   get input() { return { ...input }; },
   buildingCount: hits.count,
