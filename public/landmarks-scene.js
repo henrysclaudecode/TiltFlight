@@ -270,7 +270,7 @@ function materials(S) {
   const T = textures();
   const L = (o) => new THREE.MeshLambertMaterial(o);
   const iron = 0x8a7158;
-  return {
+  const M = {
     iron: { mat: L({ color: iron, map: T.lattice, alphaTest: 0.35, alphaToCoverage: true, side: THREE.DoubleSide }), mode: 'tile', u: 7 },
     ironsolid: { mat: L({ color: 0x7b6450 }), mode: 'tile', u: 7 },
     frieze: { mat: L({ color: iron, map: T.frieze, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide }), mode: 'rel', u: 4, v: 6 },
@@ -300,9 +300,14 @@ function materials(S) {
     scLanternS: { mat: L({ map: T.scDrum }), mode: 'rel', u: 2.2, v: 7 },
     scBell: { mat: L({ map: T.scBell }), mode: 'fit' },
     pyr: { mat: new THREE.MeshPhongMaterial({ map: T.pyr, specular: 0xffffff, shininess: 100, transparent: true, side: THREE.DoubleSide, depthWrite: false }), mode: 'fit', noShadow: true },
+    pyrSmall: { mat: null, mode: 'fit', noShadow: true },
     tower: { mat: new THREE.MeshPhongMaterial({ map: T.tower, specular: 0x8899aa, shininess: 60 }), mode: 'rel', u: 3, v: 3.6 },
     towerTop: { mat: new THREE.MeshPhongMaterial({ map: T.towerTop, specular: 0x8899aa, shininess: 60 }), mode: 'rel', u: 3, v: 4.3 },
   };
+  // the small pyramids: the same glass, a coarser grid (fewer diamonds on a smaller face)
+  const small = T.pyr.clone(); small.repeat.set(0.42, 0.42); small.needsUpdate = true;
+  M.pyrSmall.mat = M.pyr.mat.clone(); M.pyrSmall.mat.map = small;
+  return M;
 }
 
 export function createLandmarks(paris, groundAt) {

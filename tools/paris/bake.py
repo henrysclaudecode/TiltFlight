@@ -206,8 +206,8 @@ FLAT, MANSARD, DOME, PYRAMID = 0, 1, 2, 3
 EIFFEL = proj(2.29448, 48.85826)
 
 # Landmarks are hand-made in public/landmarks.js: leave out everything inside their OSM outlines
-# (Arc de Triomphe, Notre-Dame, Sacre-Coeur, Louvre pyramid, Tour Montparnasse; the Eiffel Tower by distance).
-LANDMARK_IDS = {226413508, 201611261, 23762981, 375076234, 16406633}
+# (Arc de Triomphe, Notre-Dame, Sacre-Coeur, Louvre pyramids, Tour Montparnasse; the Eiffel Tower by distance).
+LANDMARK_IDS = {226413508, 201611261, 23762981, 375076234, 16406633, 53815259, 53815260, 53815261}
 landmark_areas = [p.buffer(1.5 * S) for kind, oid, fw, t, rings in data['areas'] if oid in LANDMARK_IDS and kind == 'b' for p in polys(rings)]
 print('landmark outlines', len(landmark_areas))
 

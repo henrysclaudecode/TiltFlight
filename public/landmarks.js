@@ -305,6 +305,15 @@ function pyramid() {
   ];
 }
 
+// the three little glass pyramids round it (7.9 m square, 5 m high)
+function smallPyramid() {
+  const h = 3.95;
+  return [
+    box(-h - 0.25, h + 0.25, -h - 0.25, h + 0.25, -1, 0.25, 'steel'),
+    { bot: rect(-h, h, -h, h), top: [[0, 0], [0, 0], [0, 0], [0, 0]], y0: 0.25, y1: 5, mat: 'pyrSmall' },
+  ];
+}
+
 // ---------------------------------------------------------------------------
 function montparnasse() {
   // a lens: flat ends, gently bowed long sides (61.6 x 39 m)
@@ -328,6 +337,9 @@ export const LANDMARKS = [
   { id: 'notredame', name: 'Notre-Dame', lon: 2.34991, lat: 48.85297, bearing: 116, build: notreDame },
   { id: 'sacrecoeur', name: 'Sacre-Coeur', lon: 2.34302, lat: 48.88677, bearing: 356, build: sacreCoeur },
   { id: 'pyramid', name: 'Louvre Pyramid', lon: 2.33585, lat: 48.86101, bearing: 111, build: pyramid },
+  { id: 'pyramid-s', name: 'Louvre small pyramid', lon: 2.335639, lat: 48.860628, bearing: 111, build: smallPyramid },
+  { id: 'pyramid-e', name: 'Louvre small pyramid', lon: 2.336442, lat: 48.860865, bearing: 111, build: smallPyramid },
+  { id: 'pyramid-n', name: 'Louvre small pyramid', lon: 2.336078, lat: 48.861394, bearing: 111, build: smallPyramid },
   { id: 'montparnasse', name: 'Tour Montparnasse', lon: 2.32198, lat: 48.84211, bearing: 39, build: montparnasse },
 ];
 
