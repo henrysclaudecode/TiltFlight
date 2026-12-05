@@ -58,7 +58,9 @@ def peri_r(x, z):
 def outside_by(x, z):           # how far outside the Peripherique (negative inside)
     return math.hypot(x - CX, z - CZ) - peri_r(x, z)
 
-BAND = 600 * S                  # scenery kept outside the Peripherique
+BAND = 600 * S                  # the plane turns back this far outside the Peripherique
+EDGE = BAND + 200               # everything (buildings, ground, roads, trees, bridges) stops at this one line
+EDGE_AREA = Polygon([(CX + (r + EDGE) * math.cos(math.radians(a)), CZ + (r + EDGE) * math.sin(math.radians(a))) for a, r in enumerate(rad)]).buffer(0)
 
 # map extent and tile grid
 xs = [CX + (r + BAND + 400) * math.cos(math.radians(a)) for a, r in enumerate(rad)]
@@ -118,12 +120,16 @@ river = float(np.percentile(H[inside], 2))
 print('terrain: river level', round(river, 1), 'max', round(float(H[inside].max()), 1))
 H = np.maximum(H - river, 0) * S
 
-# water flattens the terrain to the river level
+# water flattens the terrain to the river level: the Seine runs about 4 m (real) below the
+# quays, so the bridges have room for a plane under their arches
+RIVER = -4.0 * S
 water_polys = []
 for kind, oid, fw, t, rings in data['areas']:
     if kind == 'g' and (t.get('natural') == 'water' or t.get('waterway') in ('riverbank', 'dock', 'canal') or t.get('landuse') in ('basin', 'reservoir')):
         water_polys.extend(polys(rings))
 from shapely import contains_xy
+# beyond the edge the land stays plain
+water_polys = [g for p in water_polys if p.intersects(EDGE_AREA) for g in getattr(p.intersection(EDGE_AREA), 'geoms', [p.intersection(EDGE_AREA)]) if isinstance(g, Polygon)]
 for p in water_polys:
     if p.area < 4000:
         continue
@@ -132,7 +138,7 @@ for p in water_polys:
     j0, j1 = max(0, int((bz0 - GZ0) / TS)), min(NZ - 1, int((bz1 - GZ0) / TS) + 1)
     II, JJ = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
     m = contains_xy(p, GX0 + II * TS, GZ0 + JJ * TS)
-    lvl = 0.0 if p.area > 200000 else None
+    lvl = RIVER if p.area > 200000 else None
     if lvl is None:  # lakes and canals keep their own level
         lvl = float(np.min(H[JJ[m], II[m]])) if m.any() else 0
     H[JJ[m], II[m]] = lvl - 1.0
@@ -221,7 +227,7 @@ for kind, oid, fw, t, rings in data['areas']:
         continue
     for p in polys(rings):
         c = p.representative_point()
-        if outside_by(c.x, c.y) > BAND or math.hypot(c.x - EIFFEL[0], c.y - EIFFEL[1]) < 80 * S:
+        if outside_by(c.x, c.y) > EDGE or math.hypot(c.x - EIFFEL[0], c.y - EIFFEL[1]) < 80 * S:
             continue
         if any(a.contains(c) for a in landmark_areas):
             continue
@@ -366,6 +372,35 @@ for oid, t, p, is_part in keep:
     vols.append(dict(oid=oid, b=b, p=p, part=is_part, wall=wall, minh=minh, rh=rh, shape=shape, flags=flags,
                      wall_rgb=wall_rgb, roof_rgb=roof_rgb))
 
+# The Jardin Atlantique: a 3.4 ha garden on a concrete slab 17 m above the street, held up
+# by 12 pillars over the tracks of the Gare Montparnasse (OSM: building=roof, layer 4).
+SLAB_IDS = {400154236}
+for v in [v for v in vols if v['oid'] in SLAB_IDS]:
+    v['wall'], v['minh'], v['fixed'] = 17.0, 15.6, True
+    v['roof_rgb'] = hexc('#6f8a52')  # lawns
+    mrr = v['p'].minimum_rotated_rectangle
+    q = list(mrr.exterior.coords)[:4]
+    others = [w['p'] for w in vols if w is not v and w['p'].intersects(v['p'])]
+    k = 0
+    for a in (0.15, 0.38, 0.62, 0.85):
+        for b in (0.2, 0.5, 0.8):
+            x = q[0][0] + (q[1][0] - q[0][0]) * a + (q[3][0] - q[0][0]) * b
+            z = q[0][1] + (q[1][1] - q[0][1]) * a + (q[3][1] - q[0][1]) * b
+            pt = Point(x, z)
+            if not v['p'].contains(pt) or any(o.contains(pt) for o in others):
+                continue
+            col = box(x - 1.2 * S, z - 1.2 * S, x + 1.2 * S, z + 1.2 * S)
+            vols.append(dict(oid=-1000 - k, b='pillar', p=col, part=False, wall=15.6, minh=0.0, rh=0.0, shape=FLAT, flags=0,
+                             wall_rgb=hexc('#a8a49c'), roof_rgb=hexc('#a8a49c'), fixed=True))
+            k += 1
+    print('Jardin Atlantique slab at 17 m on', k, 'pillars')
+# The Tribunal de Paris (Renzo Piano): glass, in stacked blocks with tree terraces
+GLASS_IDS = {481196425}
+glassy = [p for kind, oid, fw, t, rings in data['areas'] if oid in GLASS_IDS for p in polys(rings)]
+for v in vols:
+    if any(g.contains(v['p'].representative_point()) for g in glassy):
+        v['flags'], v['wall_rgb'], v['shape'], v['rh'] = 2, hexc('#c9ced2'), FLAT, 0.0
+
 # Every volume stands on something: parts share their building's ground level,
 # and a part that starts above the ground (a dome on its drum, an upper storey)
 # reaches down to the top of whatever is under it, or to the ground.
@@ -386,7 +421,7 @@ for v in vols:
 vtree = STRtree([v['p'] for v in vols])
 lifted = dropped = 0
 for k, v in enumerate(vols):
-    if v['minh'] <= 0 or v['b'] == 'roof':
+    if v['minh'] <= 0 or v['b'] == 'roof' or v.get('fixed'):
         continue
     p = v['p']
     support = 0.0
@@ -410,7 +445,7 @@ print('floating parts fixed:', lifted, 'reach down to what is under them,', drop
 # walls sits on top of them, flush with the highest one it touches.
 moved = 0
 for k, v in enumerate(vols):
-    if v['b'] != 'roof':
+    if v['b'] != 'roof' or v.get('fixed'):
         continue
     p = v['p']; ring = p.buffer(1.5 * S)
     best = None; near = []
@@ -491,8 +526,10 @@ def add_feature(blob, geom_bounds):
 def ring_bytes(coords):
     return struct.pack('<H', len(coords)) + b''.join(struct.pack('<hh', int(round(x / Q)), int(round(z / Q))) for x, z in coords)
 
-limit = BAND + 400
+limit = EDGE
+# the one edge where the city stops (beyond it: plain ground)
 MAPBOX = box(GX0 + 1, GZ0 + 1, GX0 + TX * TILE - 1, GZ0 + TZ * TILE - 1)
+EDGEPOLY = EDGE_AREA.intersection(MAPBOX)
 greens = []                     # for extra trees in parks and woods
 waters = []                     # for the 3D bridges
 nground = 0
@@ -505,11 +542,11 @@ for kind, oid, fw, t, rings in data['areas']:
     pieces = []
     for p in polys(rings):
         c = p.representative_point()
-        if outside_by(c.x, c.y) > limit and p.area < 1e6:
+        if not EDGEPOLY.intersects(p):
             continue
         p = p.simplify(0.8 * S, preserve_topology=True)
-        if not MAPBOX.contains(p):
-            p = p.intersection(MAPBOX)
+        if not EDGEPOLY.contains(p):
+            p = p.intersection(EDGEPOLY)
         pieces += [g for g in getattr(p, 'geoms', [p]) if isinstance(g, Polygon)]
     for p in pieces:
         if p.is_empty or p.area < 20 * S * S:
@@ -544,8 +581,8 @@ for t, pts in data['lines']:
     if all(outside_by(x, z) > limit for x, z in xy[:: max(1, len(xy) // 5)]):
         continue
     line = LineString(xy).simplify(0.5 * S)
-    if not MAPBOX.contains(line):
-        line = line.intersection(MAPBOX)
+    if not EDGEPOLY.contains(line):
+        line = line.intersection(EDGEPOLY)
     for g in getattr(line, 'geoms', [line]):
         if not isinstance(g, LineString) or len(g.coords) < 2:
             continue
@@ -590,7 +627,10 @@ for lon, lat, th, tc in data['trees']:
     x, z = proj(lon, lat)
     if outside_by(x, z) > limit:
         continue
-    hgt = (num(th) or (10 + hrand(lon, lat) * 10)) * S
+    th = num(th)
+    if th is not None and th > 35:  # Paris trees stay under ~35 m: taller tags are terrace heights (Tribunal de Paris)
+        th = None
+    hgt = (th or (10 + hrand(lon, lat) * 10)) * S
     crown = (num(tc) or hgt / S * 0.45) * S / 2
     add_tree(x, z, hgt, min(crown, 12 * S), nt); nt += 1
 rng = np.random.default_rng(7)

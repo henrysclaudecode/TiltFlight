@@ -32,7 +32,7 @@ const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
-const COURSE_VER = { seine: 1, marais: 1, tower: 2 };
+const COURSE_VER = { seine: 2, marais: 1, tower: 2 };
 
 // The game moved to Paris: clear times, ghosts and race results saved for the old city.
 try {
@@ -110,6 +110,9 @@ window.addEventListener('resize', () => {
 // Paris: streamed in tiles around the camera (paris-scene.js).
 const parisWorld = await createParis(scene, renderer, { radius: PLANE_RADIUS });
 const PARIS = parisWorld.meta;
+// Imperial units on screen. The city is built 2.25x real size, so game metres are scaled back first.
+const MPH = 2.23694 / PARIS.scale; // game m/s -> mph
+const FEET = 3.28084 / PARIS.scale; // game m -> ft
 const PARIS_CEILING = PARIS.ceiling;          // above the Eiffel Tower's tip
 const PARIS_BOUNDARY = PARIS.band;            // where the buildings beyond the Peripherique end, the plane turns back
 const PARIS_SPAWN = (() => {
@@ -777,7 +780,7 @@ function renderRecords() {
     if (!r) return `<li class="${race ? 'race-row ' : ''}missing"><span class="rank">${i + 1}.</span>${race ? '<span class="time">—</span>' : ''}<span class="time">—</span><span class="date">—</span></li>`;
     if (race) return `<li class="race-row${i === 0 ? ' top' : ''}"><span class="rank">${i + 1}.</span>${medal(r.place)}<span class="time">${formatTime(r.t)}</span><span class="date">${when(r)}</span></li>`;
     return `<li class="${i === 0 ? 'top' : ''}"><span class="rank">${i + 1}.</span><span class="time">${formatTime(r.t)}</span>`
-      + `<span class="date">${r.top ? `top ${r.top} km/h · ` : ''}${when(r)}</span></li>`;
+      + `<span class="date">${r.top ? `top ${Math.round((r.top / 3.6) * MPH)} mph · ` : ''}${when(r)}</span></li>`;
   }).join('');
   $('records-caption').textContent = c ? (race ? `${c.name} · Race · ${RIVAL_SKILLS[skill].label} rivals · best place first` : `${c.name} · Time Trial · fastest first`) : 'Free Flight · longest flights first';
 }
@@ -1154,8 +1157,9 @@ function pulseCounter() {
 
 function updateHud() {
   hud.time.textContent = formatTime(flight.time);
-  hud.speed.textContent = Math.round(flight.speed * 3.6);
-  hud.alt.textContent = Math.round(flight.pos.y);
+  hud.speed.textContent = Math.round(flight.speed * MPH);
+  // altitude above the ground under the plane
+  hud.alt.textContent = Math.max(0, Math.round((flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z)) * FEET));
   hud.boost.style.transform = `scaleX(${flight.boost.toFixed(3)})`;
   hud.boost.classList.toggle('locked', flight.boostLocked);
   hud.boost.classList.toggle('active', flight.boosting);

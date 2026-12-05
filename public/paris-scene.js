@@ -24,11 +24,19 @@ export async function createParis(scene, renderer, { radius }) {
   group.visible = true;
   scene.add(group);
 
-  // Beyond the map: plain ground, a little below the city.
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(90000, 90000), new THREE.MeshLambertMaterial({ color: 0x9a978f }));
-  outer.rotation.x = -Math.PI / 2;
-  outer.position.set(GX + (TX * TILE) / 2, -3, GZ + (TZ * TILE) / 2);
-  group.add(outer);
+  // Beyond the map: plain ground, a little below the city. It frames the map instead of
+  // lying under it (under it, it fought the river for the same pixels far away).
+  const outerMat = new THREE.MeshLambertMaterial({ color: 0x9a978f });
+  const W = 45000; const x0 = GX; const x1 = GX + TX * TILE; const z0 = GZ; const z1 = GZ + TZ * TILE;
+  for (const [ax, az, bx, bz] of [[x0 - W, z0 - W, x1 + W, z0], [x0 - W, z1, x1 + W, z1 + W], [x0 - W, z0, x0, z1], [x1, z0, x1 + W, z1]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(bx - ax, bz - az), outerMat);
+    m.rotation.x = -Math.PI / 2; m.position.set((ax + bx) / 2, -3, (az + bz) / 2);
+    group.add(m);
+  }
+  // and fills the gaps under the map while tiles load, well below the river (no flicker)
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), outerMat);
+  under.rotation.x = -Math.PI / 2; under.position.set((x0 + x1) / 2, -45, (z0 + z1) / 2);
+  group.add(under);
 
   // The hand-made landmarks (always there: they are seen from far away).
   const landmarks = createLandmarks(paris, (x, z) => terrainAt(terrain, x, z));

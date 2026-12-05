@@ -432,7 +432,8 @@ function think(race, bot, dtThink) {
   const yAt = (u) => course.path.pointAt(u).y;
   const uv = bot.u + spd * 0.45;
   const slope = Math.atan2(yAt(uv + 10) - yAt(uv - 10), 20);
-  const ty = Math.max(14, yAt(bot.u) + bot.vertCur);
+  const yHere = yAt(bot.u);
+  const ty = Math.max(Math.min(14, yHere), yHere + bot.vertCur); // low only where the route is (under a bridge)
   let pitch = clamp(slope + clamp((ty - p.pos.y) * 0.09, -0.4, 0.4), -40 * DEG, 40 * DEG);
 
   // Feelers: a wall straight ahead beats every plan.
@@ -450,7 +451,7 @@ function think(race, bot, dtThink) {
     else roll = yawErr > 0 ? -MAX_BANK * DEG : MAX_BANK * DEG;
     if (probe(p.yaw, 20) && p.pos.y < 30) pitch = 30 * DEG;
   }
-  if (p.pos.y < 9) pitch = Math.max(pitch, 20 * DEG);
+  if (p.pos.y < Math.min(9, yHere - 6)) pitch = Math.max(pitch, 20 * DEG);
 
   // Boost: on straights it can see the end of, in its own style.
   const horizon = Math.max(spd, 60) * sk.brake;

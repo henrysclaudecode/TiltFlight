@@ -41,7 +41,11 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Graphics are always full (no Low option): sun shadows following the camera (screen.js updateSun), close-up detail, detailed near trees.
 - Records screen (screen.js renderRecords): Course (Free Flight + 3 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
   Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
-- Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof.
+- Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof (small: roof-garden planters, capped at 7 m real; OSM tree heights > 35 m are terrace heights and ignored).
+- The Jardin Atlantique (OSM 400154236, building=roof) is a slab 17 m up on pillars over the Montparnasse tracks (bake.py SLAB_IDS); the Tribunal de Paris is glass (GLASS_IDS).
+- The Seine is baked 4 m (real) below the quays (bake.py RIVER) so a plane fits under the bridge arches. Courses can pin a ring: `pins: [[lon, lat]]` (seine: under the Pont Marie).
+- One edge: buildings, ground, roads, trees and bridges all stop at EDGE (BAND + 200 game m outside the Peripherique); the plane turns back at BAND. Beyond: plain terrain, then the outer ground framing the map box (not under it: that z-fought with the river).
+- Units on screen are imperial (mph, ft above the ground), converted from real metres (game m / 2.25). Rival altitude floors follow the route (race.js), not sea level.
 - Sound: public/audio.js (Web Audio, big screen only; unlocked by the "Press to start" button, body.gated).
   public/audio/*.ogg are built by `python3 tools/audio/make-sounds.py` (CC0 Freesound previews -> seamless loops; music.ogg is a
   musette waltz composed in that script, rendered as an exact loop). Small sounds (ring, beeps, clicks, fanfare, rewind, wind) are synthesized.

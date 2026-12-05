@@ -163,6 +163,13 @@ export function buildRings(course, path) {
     const s = first + (lastS - first) * (k / (normal - 1));
     rings.push({ s, pos: path.pointAt(s), normal: path.tangentAt(s), gate: false });
   }
+  // pinned rings (course.pins: [x, z]) take the place of the nearest evenly spaced one
+  for (const [px, pz] of course.pins || []) {
+    let best = 0; let bd = Infinity;
+    for (const q of path.samples) { const d = Math.hypot(q.x - px, q.z - pz); if (d < bd) { bd = d; best = q.s; } }
+    let k = 0; rings.forEach((r, i) => { if (Math.abs(r.s - best) < Math.abs(rings[k].s - best)) k = i; });
+    rings[k] = { s: best, pos: path.pointAt(best), normal: path.tangentAt(best), gate: false };
+  }
   const gs = path.open ? path.length - 30 : 70;
   rings.push({ s: gs, pos: path.pointAt(gs), normal: path.tangentAt(gs), gate: true });
   return rings;

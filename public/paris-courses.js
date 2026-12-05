@@ -7,20 +7,9 @@ import { terrainAt } from './paris.js';
 
 export const PARIS_COURSES = [
   {
-    id: 'seine',
-    name: 'Seine Islands',
-    difficulty: 'Easy',
-    radius: 90,
-    ringCount: 25,
-    points: [ // round the Ile Saint-Louis, low over the water
-      [2.35457, 48.85398, 30], [2.35740, 48.85261, 30], [2.36220, 48.85106, 40], [2.35900, 48.84960, 32],
-      [2.35526, 48.85019, 30], [2.35300, 48.85120, 34], [2.35248, 48.85381, 34],
-    ],
-  },
-  {
     id: 'marais',
     name: 'Marais Needle',
-    difficulty: 'Medium',
+    difficulty: 'Easy',
     radius: 66,
     ringCount: 25,
     loop: false,
@@ -38,6 +27,18 @@ export const PARIS_COURSES = [
       [2.37074, 48.86402, 22], [2.37112, 48.86418, 22], [2.37148, 48.86435, 22], [2.37185, 48.86451, 22],
       [2.37232, 48.86463, 22], [2.37280, 48.86472, 22], [2.37327, 48.86480, 22], [2.37375, 48.86489, 22],
       [2.37423, 48.86497, 22], [2.37470, 48.86506, 22], [2.37518, 48.86515, 22],
+    ],
+  },
+  {
+    id: 'seine',
+    name: 'Seine Islands',
+    difficulty: 'Medium',
+    radius: 90,
+    ringCount: 25,
+    pins: [[2.35726, 48.85268]], // a ring under the middle of the Pont Marie's arch
+    points: [ // round the Ile Saint-Louis, low over the water, under the Pont Marie
+      [2.35457, 48.85398, 30], [2.35726, 48.85268, 10], [2.35834, 48.85216, 12], [2.36220, 48.85106, 44], [2.35900, 48.84960, 36],
+      [2.35526, 48.85019, 30], [2.35300, 48.85120, 34], [2.35248, 48.85381, 34],
     ],
   },
   {
@@ -78,6 +79,7 @@ export function toLonLat(meta, x, z) {
 export function buildParisCourses(paris, defs = PARIS_COURSES) {
   return defs.map((def) => buildCourse({
     ...def,
+    pins: (def.pins || []).map(([lon, lat]) => toGame(paris.meta, lon, lat)),
     points: def.points.map(([lon, lat, agl, r]) => {
       const [x, z] = toGame(paris.meta, lon, lat);
       return [x, z, terrainAt(paris.terrain, x, z) + agl, r];

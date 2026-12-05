@@ -222,10 +222,12 @@ export function makeParisHitTest(paris, radius) {
     return top;
   };
   forEachTree(paris.trees, null, (t) => {
-    const y = Math.max(terrainAt(paris.terrain, t.x, t.z), roofAt(t.x, t.z));
+    const g = terrainAt(paris.terrain, t.x, t.z); const roof = roofAt(t.x, t.z);
+    const onRoof = roof > g + 3; const S = paris.meta.scale; // roof-garden trees are small (as paris-worker.js draws them)
+    const y = onRoof ? roof : g; const th = onRoof ? Math.min(t.h, 7 * S) : t.h; const cr = onRoof ? Math.min(t.crown, 2.6 * S) : t.crown;
     // the crown (a ball around 62% of the height); trunks are thin enough to ignore
-    const r = Math.max(2, t.crown * 0.75);
-    solids.push({ tree: true, x: t.x, z: t.z, y: y + t.h * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });
+    const r = Math.max(2, cr * 0.75);
+    solids.push({ tree: true, x: t.x, z: t.z, y: y + th * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });
   });
   const grid = new Map();
   solids.forEach((s, idx) => {

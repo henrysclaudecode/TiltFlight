@@ -259,7 +259,10 @@ function buildTrees(tile) {
   forEachTree(paris.trees, tile, (t) => {
     const i = Math.floor((t.x - ox) / CELL); const j = Math.floor((t.z - oz) / CELL);
     const roof = i >= 0 && j >= 0 && i < G && j < G ? occ[j * G + i] : -1e9;
-    out.push(t.x, Math.max(terrainAt(paris.terrain, t.x, t.z), roof), t.z, t.h, t.crown);
+    const g = terrainAt(paris.terrain, t.x, t.z);
+    // roof-garden trees grow in planters: small
+    if (roof > g + 3) out.push(t.x, roof, t.z, Math.min(t.h, 7 * paris.meta.scale), Math.min(t.crown, 2.6 * paris.meta.scale));
+    else out.push(t.x, g, t.z, t.h, t.crown);
   });
   return out.out();
 }
@@ -374,7 +377,8 @@ function buildDetail(tile) {
             const hl = Math.min(len * 0.3, 2.2 * S); const hw = 0.38 * S;
             const cx = mx - nx * (hw + 0.1); const cz = mz - nz * (hw + 0.1);
             const y1 = roofTop + 1.3 * S;
-            box(cx, cz, dx, dz, hl, hw, roofTop - 1, y1, b.wall.map((v) => v * 0.92), [70, 66, 62]);
+            // it rises from the wall top (the mansard only reaches roofTop further in)
+            box(cx, cz, dx, dz, hl, hw, yt - 0.5, y1, b.wall.map((v) => v * 0.92), [70, 66, 62]);
             const pots = Math.max(2, Math.round(hl / (0.45 * S)));
             for (let p = 0; p < pots; p++) { const t = -hl + ((p + 0.5) * 2 * hl) / pots; prism(cx + dx * t, cz + dz * t, 0.13 * S, 0.1 * S, y1, y1 + 0.55 * S, 5, POT, [40, 30, 26]); }
           }

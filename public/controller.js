@@ -253,7 +253,7 @@
     const room = Math.max(0, track.clientHeight - knobH);
     $('throttle-knob').style.bottom = `${throttle * room}px`;
     $('throttle-fill').style.height = `${throttle * room + knobH / 2}px`;
-    $('throttle-value').textContent = Math.round((50 + 45 * throttle) * 3.6);
+    $('throttle-value').textContent = `${Math.round(((50 + 45 * throttle) * 2.23694) / 2.25)} mph`; // game m/s (city at 2.25x) -> mph
   }
   function setThrottle(v) {
     let t = Math.min(1, Math.max(0, v));
