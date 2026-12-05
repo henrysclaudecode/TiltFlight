@@ -37,5 +37,8 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   (prisms in real metres; collision slabs come from the same shapes). bake.py leaves their OSM buildings out (LANDMARK_IDS).
 - Bridges: bake.py writes paris/bridges.json, public/bridges.js turns them into solid 3D decks/piers/parapets (drawn with the landmarks).
 - Facades: the wall shader in paris-scene.js paints the Haussmann detail (info attribute = base, windows, wall top).
-  Close-up 3D detail (dormers, chimneys, awnings, lamps, cars, Morris columns, kiosks) is buildDetail() in paris-worker.js, only near the camera on High.
-- Graphics High/Low (menu): High = sun shadows following the camera (screen.js updateSun) + close-up detail + detailed near trees, Low = none of that, shorter view.
+  Close-up 3D detail (dormers, chimneys, awnings, lamps, cars, Morris columns, kiosks) is buildDetail() in paris-worker.js, only near the camera.
+- Graphics are always full (no Low option): sun shadows following the camera (screen.js updateSun), close-up detail, detailed near trees.
+- Records screen (screen.js renderRecords): Course (Free Flight + 3 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
+  Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
+- Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof.

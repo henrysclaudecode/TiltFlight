@@ -253,8 +253,47 @@ function buildGround(tile, size) {
 // --- trees ---------------------------------------------------------------------
 function buildTrees(tile) {
   const out = new Buf(Float32Array);
-  forEachTree(paris.trees, tile, (t) => out.push(t.x, terrainAt(paris.terrain, t.x, t.z), t.z, t.h, t.crown));
+  const TILE = paris.meta.tile; const { tx, gx, gz } = paris.ground;
+  const ox = gx + (tile % tx) * TILE; const oz = gz + Math.floor(tile / tx) * TILE;
+  const { occ, CELL, G } = footprints(tile, ox, oz);
+  forEachTree(paris.trees, tile, (t) => {
+    const i = Math.floor((t.x - ox) / CELL); const j = Math.floor((t.z - oz) / CELL);
+    const roof = i >= 0 && j >= 0 && i < G && j < G ? occ[j * G + i] : -1e9;
+    out.push(t.x, Math.max(terrainAt(paris.terrain, t.x, t.z), roof), t.z, t.h, t.crown);
+  });
   return out.out();
+}
+
+// Building tops on a 2 m grid for one tile (-1e9 = no building): street furniture keeps off
+// the buildings, and trees inside a footprint stand on its roof (the Jardin Atlantique).
+function footprints(tile, ox, oz) {
+  const TILE = paris.meta.tile; const CELL = 2; const G = TILE / CELL;
+  const occ = new Float32Array(G * G).fill(-1e9);
+  const blds = [];
+  forEachBuilding(paris.city, tile, (b) => {
+    blds.push(b);
+    const top = b.base + b.top;
+    let z0 = Infinity; let z1 = -Infinity;
+    const r0 = b.rings[0];
+    for (let i = 1; i < r0.length; i += 2) { z0 = Math.min(z0, r0[i]); z1 = Math.max(z1, r0[i]); }
+    const j0 = Math.max(0, Math.floor((z0 - oz) / CELL)); const j1 = Math.min(G - 1, Math.floor((z1 - oz) / CELL));
+    for (let j = j0; j <= j1; j++) {
+      const z = oz + (j + 0.5) * CELL;
+      const xs = [];
+      for (const r of b.rings) {
+        for (let i = 0, k = r.length - 2; i < r.length; k = i, i += 2) {
+          const zi = r[i + 1]; const zk = r[k + 1];
+          if ((zi > z) !== (zk > z)) xs.push(r[i] + ((r[k] - r[i]) * (z - zi)) / (zk - zi));
+        }
+      }
+      xs.sort((p, q) => p - q);
+      for (let m = 0; m + 1 < xs.length; m += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[m] - ox) / CELL - 0.5)); const i1 = Math.min(G - 1, Math.floor((xs[m + 1] - ox) / CELL - 0.5));
+        for (let i = i0; i <= i1; i++) occ[j * G + i] = Math.max(occ[j * G + i], top);
+      }
+    }
+  });
+  return { occ, blds, CELL, G };
 }
 
 // --- close-up detail (High graphics, tiles near the camera) ----------------------
@@ -296,32 +335,8 @@ function buildDetail(tile) {
   };
 
   // where the buildings stand (2 m cells), to tell party walls and pavements from courtyards
-  const CELL = 2; const G = TILE / CELL;
-  const occ = new Uint8Array(G * G);
-  const blds = [];
-  forEachBuilding(paris.city, tile, (b) => {
-    blds.push(b);
-    let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity;
-    const r0 = b.rings[0];
-    for (let i = 0; i < r0.length; i += 2) { x0 = Math.min(x0, r0[i]); x1 = Math.max(x1, r0[i]); z0 = Math.min(z0, r0[i + 1]); z1 = Math.max(z1, r0[i + 1]); }
-    const j0 = Math.max(0, Math.floor((z0 - oz) / CELL)); const j1 = Math.min(G - 1, Math.floor((z1 - oz) / CELL));
-    for (let j = j0; j <= j1; j++) {
-      const z = oz + (j + 0.5) * CELL;
-      const xs = [];
-      for (const r of b.rings) {
-        for (let i = 0, k = r.length - 2; i < r.length; k = i, i += 2) {
-          const zi = r[i + 1]; const zk = r[k + 1];
-          if ((zi > z) !== (zk > z)) xs.push(r[i] + ((r[k] - r[i]) * (z - zi)) / (zk - zi));
-        }
-      }
-      xs.sort((p, q) => p - q);
-      for (let m = 0; m + 1 < xs.length; m += 2) {
-        const i0 = Math.max(0, Math.ceil((xs[m] - ox) / CELL - 0.5)); const i1 = Math.min(G - 1, Math.floor((xs[m + 1] - ox) / CELL - 0.5));
-        for (let i = i0; i <= i1; i++) occ[j * G + i] = 1;
-      }
-    }
-  });
-  const built = (x, z) => { const i = Math.floor((x - ox) / CELL); const j = Math.floor((z - oz) / CELL); return i >= 0 && j >= 0 && i < G && j < G && occ[j * G + i] === 1; };
+  const { occ, blds, CELL, G } = footprints(tile, ox, oz);
+  const built = (x, z) => { const i = Math.floor((x - ox) / CELL); const j = Math.floor((z - oz) / CELL); return i >= 0 && j >= 0 && i < G && j < G && occ[j * G + i] > -1e8; };
   const inTile = (x, z) => x >= ox && x < ox + TILE && z >= oz && z < oz + TILE;
   const shade = (c, k) => c.map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
 
@@ -329,7 +344,7 @@ function buildDetail(tile) {
   const ZINC = [142, 150, 158]; const POT = [178, 98, 66]; const GLASS = [44, 52, 62];
   const AWN = [[150, 32, 30], [34, 82, 56], [36, 46, 88], [118, 34, 46]];
   for (const b of blds) {
-    if (!b.windows) continue;
+    if (b.windows !== 1) continue;
     const yt = b.base + b.top;
     const rings = b.rings; const normals = rings.map((r, k) => edgeNormals(r, k === 0));
     // the mansard as the roof builder makes it
@@ -408,6 +423,31 @@ function buildDetail(tile) {
   // street furniture along the roads
   const CARS = [[38, 40, 44], [190, 192, 194], [120, 124, 130], [230, 230, 228], [32, 52, 92], [128, 28, 30], [70, 74, 70], [24, 26, 28], [150, 140, 120]];
   const LAMP = [34, 40, 36]; const LANTERN = [236, 222, 170];
+  // every carriageway near the tile, so a lamp on one street's pavement never stands in another street
+  const segs = []; const HC = 40; const hgrid = new Map();
+  forEachGround(paris.ground, tile, (fe) => {
+    if (!fe.line || fe.code < 20 || fe.code > 23) return;
+    for (const r of fe.rings) {
+      for (let i = 0; i + 3 < r.length; i += 2) {
+        const sg = { ax: r[i], az: r[i + 1], bx: r[i + 2], bz: r[i + 3], h: fe.width / 2 }; const id = segs.push(sg) - 1;
+        const pad = sg.h + 4;
+        for (let gx2 = Math.floor((Math.min(sg.ax, sg.bx) - pad) / HC); gx2 <= Math.floor((Math.max(sg.ax, sg.bx) + pad) / HC); gx2++) {
+          for (let gz2 = Math.floor((Math.min(sg.az, sg.bz) - pad) / HC); gz2 <= Math.floor((Math.max(sg.az, sg.bz) + pad) / HC); gz2++) {
+            const key = gx2 * 100003 + gz2; let l = hgrid.get(key); if (!l) hgrid.set(key, (l = [])); l.push(id);
+          }
+        }
+      }
+    }
+  });
+  const onRoad = (x, z, margin) => {
+    const l = hgrid.get(Math.floor(x / HC) * 100003 + Math.floor(z / HC)); if (!l) return false;
+    for (const id of l) {
+      const g = segs[id]; const dx = g.bx - g.ax; const dz = g.bz - g.az; const L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - g.ax) * dx + (z - g.az) * dz) / L2));
+      if (Math.hypot(x - g.ax - dx * t, z - g.az - dz * t) < g.h + margin) return true;
+    }
+    return false;
+  };
   forEachGround(paris.ground, tile, (fe) => {
     if (!fe.line || (fe.code !== 20 && fe.code !== 21)) return;
     const main = fe.code === 20; const half = fe.width / 2;
@@ -423,7 +463,7 @@ function buildDetail(tile) {
         const lampStep = (main ? 24 : 30) * S;
         for (let t = (lampStep - (run % lampStep)) % lampStep; t < len; t += lampStep) {
           for (const side of main ? [-1, 1] : [((Math.floor((run + t) / lampStep)) % 2) * 2 - 1]) {
-            const p = spot(t, side, half + 0.7 * S); if (!ok(p)) continue;
+            const p = spot(t, side, half + 0.7 * S); if (!ok(p) || onRoad(p[0], p[1], 0.3 * S)) continue;
             const y = terrainAt(paris.terrain, p[0], p[1]);
             prism(p[0], p[1], 0.16 * S, 0.12 * S, y, y + 0.8 * S, 6, LAMP);
             prism(p[0], p[1], 0.06 * S, 0.05 * S, y + 0.8 * S, y + 4 * S, 5, LAMP);
@@ -436,7 +476,7 @@ function buildDetail(tile) {
           const st = 260 * S;
           if (hash(ax * 0.37, az * 0.61) < len / st) {
             const t = len * 0.5;
-            const side = hash(ax, az) < 0.5 ? -1 : 1; const p = spot(t, side, half + 1.6 * S); if (!ok(p)) continue;
+            const side = hash(ax, az) < 0.5 ? -1 : 1; const p = spot(t, side, half + 1.6 * S); if (!ok(p) || onRoad(p[0], p[1], 1.2 * S)) continue;
             const y = terrainAt(paris.terrain, p[0], p[1]);
             if (hash(p[0], p[1]) < 0.55) {
               prism(p[0], p[1], 0.75 * S, 0.75 * S, y, y + 0.5 * S, 10, [40, 70, 50]);

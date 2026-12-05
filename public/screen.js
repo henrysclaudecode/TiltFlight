@@ -26,7 +26,6 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
-const GRAPHICS_KEY = 'tiltflight.graphics.v1';
 const RECORDS_KEY = 'tiltflight.records.v6';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
@@ -109,21 +108,10 @@ const PARIS_SPAWN = (() => {
 const PARIS_VIEW = parisWorld.paris.meta.centre;
 camera.far = 9000;
 
-// Graphics: High (shadows, sharp, far) or Low (for slower computers).
-const GRAPHICS = {
-  high: { label: 'High', shadows: true, pixelRatio: 2, view: 5800, trees: 2600, detail: 1100, fog: [1300, 5600] },
-  low: { label: 'Low', shadows: false, pixelRatio: 1, view: 3600, trees: 1600, detail: 0, fog: [900, 3500] },
-};
-function loadGraphics() {
-  try {
-    const v = localStorage.getItem(GRAPHICS_KEY);
-    if (v && GRAPHICS[v]) return v;
-  } catch (_) { /* storage blocked */ }
-  return 'high';
-}
-let graphics = loadGraphics();
+// Graphics: always the full look (sun shadows, close-up detail, far view).
+const GRAPHICS = { shadows: true, pixelRatio: 2, view: 5800, trees: 2600, detail: 1100, fog: [1300, 5600] };
 function applyGraphics() {
-  const g = GRAPHICS[graphics];
+  const g = GRAPHICS;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, g.pixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (renderer.shadowMap.enabled !== g.shadows) {
@@ -135,12 +123,6 @@ function applyGraphics() {
   scene.fog.far = g.fog[1];
   parisWorld.setView(g.view, g.trees, g.detail);
   camera.updateProjectionMatrix();
-}
-function changeGraphics() {
-  graphics = graphics === 'high' ? 'low' : 'high';
-  try { localStorage.setItem(GRAPHICS_KEY, graphics); } catch (_) { /* storage blocked */ }
-  applyGraphics();
-  renderMenu();
 }
 applyGraphics();
 const hits = parisWorld.hits; // crash test (buildings, trees, ground), shared with the rivals
@@ -554,7 +536,17 @@ function loadRaceBest(id, skill) {
     return null;
   }
 }
+const raceListKey = (id, skill) => `tiltflight.racelist.${id}.${skill}.v1`;
+function loadRaceList(id, skill) {
+  const list = loadList(raceListKey(id, skill)).filter((r) => typeof r.place === 'number');
+  if (!list.length) { const old = loadRaceBest(id, skill); if (old) list.push(old); } // results saved before the list existed
+  return list;
+}
 function saveRaceResult(id, skill, place, t) {
+  const list = loadRaceList(id, skill);
+  list.push({ place, t, date: new Date().toISOString() });
+  list.sort((a, b) => a.place - b.place || a.t - b.t);
+  try { localStorage.setItem(raceListKey(id, skill), JSON.stringify(list.slice(0, 10))); } catch (_) { /* storage blocked */ }
   const old = loadRaceBest(id, skill);
   const best = { place: old ? Math.min(old.place, place) : place, t: old ? Math.min(old.t, t) : t, date: new Date().toISOString() };
   try { localStorage.setItem(raceKey(id, skill), JSON.stringify(best)); } catch (_) { /* storage blocked */ }
@@ -633,7 +625,6 @@ let resumeAfterCenter = false;  // reconnect mid-run: center again, then continu
 let pausedFrom = null;
 let menuIndex = 0;
 let courseIndex = 0;
-let recordsTab = 0;
 let overIndex = 0;
 let countdownTimer = null;
 let crashTimer = null;
@@ -688,10 +679,6 @@ function sendMode() {
   if (controllerConnected && mode) socket.emit('mode', mode);
 }
 
-function bestFree() {
-  const r = loadRecords();
-  return r.length ? formatTime(r[0].t) : '—';
-}
 function bestTrial(id) {
   const r = loadTrial(id);
   return r.length ? formatTime(r[0].t) : '—';
@@ -702,31 +689,8 @@ function medal(place) {
   return `<span class="medal ${cls}">${ordinal(place)}</span>`;
 }
 
-// The crown row follows the highlighted mode: Free Flight, Time Trial or Race.
-let menuShows = 'trial';
 function renderMenu() {
-  const grid = $('best-grid');
-  const current = $('menu-options').children[menuIndex]?.dataset.action;
-  if (['free', 'trial', 'race'].includes(current)) menuShows = current;
-  let items;
-  let caption = '';
-  if (menuShows === 'free') {
-    items = [['Free Flight', bestFree(), 'Longest flight']];
-  } else if (menuShows === 'trial') {
-    items = courses.map((c) => [c.name, bestTrial(c.id), 'Best time']);
-  } else {
-    items = courses.map((c) => {
-      const r = loadRaceBest(c.id, rivalSkill);
-      return [c.name, r ? medal(r.place) : '—', r ? formatTime(r.t) : ''];
-    });
-    caption = `${RIVAL_SKILLS[rivalSkill].label} rivals`;
-  }
-  grid.innerHTML = items.map(([label, value, sub]) => `<div class="best-item"><div class="best-label">${label}</div>`
-    + `<div class="best-value">${value}</div><div class="best-sub">${sub}</div></div>`).join('');
-  grid.style.gridTemplateColumns = `repeat(${items.length}, auto)`;
-  $('best-caption').textContent = caption;
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
-  $('menu-graphics').textContent = GRAPHICS[graphics].label;
   highlight('menu-options', menuIndex);
 }
 
@@ -764,44 +728,45 @@ function renderCourses() {
   highlight('course-options', courseIndex);
 }
 
-const recordTabs = () => [{ id: 'free', name: 'Free Flight' }, ...courses.map((c) => ({ id: c.id, name: c.name })), { id: 'races', name: 'Races' }];
-
+// Records: pick Free Flight or a course, then Time Trial or Race, then the rival skill; top 3 below.
+const rec3 = { course: 0, mode: 0, skill: 1 }; // course 0 = Free Flight; mode 0 = Time Trial, 1 = Race
+let recRow = 0;
+function recordRows() {
+  const rows = ['course'];
+  if (rec3.course > 0) rows.push('mode');
+  if (rec3.course > 0 && rec3.mode === 1) rows.push('skill');
+  rows.push('back');
+  return rows;
+}
+function changeRecord(row, step) {
+  if (row === 'course') rec3.course = (rec3.course + step + courses.length + 1) % (courses.length + 1);
+  if (row === 'mode') rec3.mode = 1 - rec3.mode;
+  if (row === 'skill') rec3.skill = (rec3.skill + step + SKILL_ORDER.length) % SKILL_ORDER.length;
+  recRow = Math.min(recRow, recordRows().length - 1);
+}
 function renderRecords() {
-  const tabs = recordTabs();
-  const tabRow = $('records-tabs');
-  tabRow.innerHTML = '';
-  tabs.forEach((t, i) => {
-    const span = document.createElement('span');
-    span.className = `tab${i === recordsTab ? ' active' : ''}`;
-    span.textContent = t.name;
-    tabRow.appendChild(span);
-  });
-  const tab = tabs[recordsTab];
-  const list = $('records-list');
-  list.innerHTML = '';
-  if (tab.id === 'races') {
-    const rows = [];
-    courses.forEach((c) => SKILL_ORDER.forEach((sk) => {
-      const r = loadRaceBest(c.id, sk);
-      if (r) rows.push(`<li class="race-row"><span class="who">${c.name}</span><span class="skill">${RIVAL_SKILLS[sk].label}</span>`
-        + `${medal(r.place)}<span class="time">${formatTime(r.t)}</span></li>`);
-    }));
-    list.innerHTML = rows.length ? rows.join('') : '<li class="empty">No races finished yet.</li>';
-    return;
-  }
-  const records = tab.id === 'free' ? loadRecords() : loadTrial(tab.id);
-  if (!records.length) {
-    list.innerHTML = `<li class="empty">${tab.id === 'free' ? 'No runs yet. Go fly!' : 'No finished runs yet.'}</li>`;
-    return;
-  }
-  records.forEach((r, i) => {
-    const li = document.createElement('li');
-    if (i === 0) li.className = 'top';
-    const date = new Date(r.date);
-    li.innerHTML = `<span class="rank">${i + 1}.</span><span class="time">${formatTime(r.t)}</span>`
-      + `<span class="date">${r.top ? `top ${r.top} km/h · ` : ''}${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`;
-    list.appendChild(li);
-  });
+  const rows = recordRows();
+  const c = rec3.course > 0 ? courses[rec3.course - 1] : null;
+  const skill = SKILL_ORDER[rec3.skill];
+  const arrows = (label, value) => `${label} <span class="setting-value"><span class="arrow">&#9664;</span><span>${value}</span><span class="arrow">&#9654;</span></span>`;
+  $('records-options').innerHTML = rows.map((r) => {
+    if (r === 'course') return `<li class="setting">${arrows('Course', c ? c.name : 'Free Flight')}</li>`;
+    if (r === 'mode') return `<li class="setting">${arrows('Mode', rec3.mode ? 'Race' : 'Time Trial')}</li>`;
+    if (r === 'skill') return `<li class="setting">${arrows('Difficulty', RIVAL_SKILLS[skill].label)}</li>`;
+    return '<li>Back</li>';
+  }).join('');
+  highlight('records-options', recRow);
+  const race = c && rec3.mode === 1;
+  const list = race ? loadRaceList(c.id, skill) : (c ? loadTrial(c.id) : loadRecords());
+  const when = (r) => { const d = new Date(r.date); return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; };
+  $('records-list').innerHTML = [0, 1, 2].map((i) => {
+    const r = list[i];
+    if (!r) return `<li class="${race ? 'race-row ' : ''}missing"><span class="rank">${i + 1}.</span>${race ? '<span class="time">—</span>' : ''}<span class="time">—</span><span class="date">—</span></li>`;
+    if (race) return `<li class="race-row${i === 0 ? ' top' : ''}"><span class="rank">${i + 1}.</span>${medal(r.place)}<span class="time">${formatTime(r.t)}</span><span class="date">${when(r)}</span></li>`;
+    return `<li class="${i === 0 ? 'top' : ''}"><span class="rank">${i + 1}.</span><span class="time">${formatTime(r.t)}</span>`
+      + `<span class="date">${r.top ? `top ${r.top} km/h · ` : ''}${when(r)}</span></li>`;
+  }).join('');
+  $('records-caption').textContent = c ? (race ? `${c.name} · Race · ${RIVAL_SKILLS[skill].label} rivals · best place first` : `${c.name} · Time Trial · fastest first`) : 'Free Flight · longest flights first';
 }
 
 let lastRun = { time: 0, crashed: false, finished: false, best: false, rewinds: 0 };
@@ -1035,17 +1000,12 @@ function onButton(name) {
         changeSensitivity(name === 'left' ? -1 : 1);
         return;
       }
-      if (current === 'graphics' && (name === 'left' || name === 'right')) {
-        changeGraphics();
-        return;
-      }
       if (name === 'ok') {
         if (current === 'free') startFree();
         if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
         if (current === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
-        if (current === 'records') { recordsTab = 0; setState('records'); }
+        if (current === 'records') { recRow = 0; setState('records'); }
         if (current === 'sensitivity') changeSensitivity(1);
-        if (current === 'graphics') changeGraphics();
         return;
       }
       menuIndex = moveIndex(name, menuIndex, items.length);
@@ -1070,10 +1030,10 @@ function onButton(name) {
       break;
     }
     case 'records': {
-      const count = recordTabs().length;
-      if (name === 'left') recordsTab = (recordsTab + count - 1) % count;
-      if (name === 'right') recordsTab = (recordsTab + 1) % count;
-      if (name === 'ok') { setState('menu'); return; }
+      const rows = recordRows(); const row = rows[recRow];
+      if (row === 'back' && name === 'ok') { setState('menu'); return; }
+      if (name === 'left' || name === 'right' || name === 'ok') changeRecord(row, name === 'left' ? -1 : 1);
+      if (name === 'up' || name === 'down') recRow = moveIndex(name, recRow, rows.length);
       renderRecords();
       break;
     }
@@ -1425,7 +1385,7 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
-  get graphics() { return graphics; },
+  get graphics() { return 'high'; },
   get input() { return { ...input }; },
   buildingCount: hits.count,
   get trial() { return { mode: gameMode, course: course && course.id, ringIndex, rewinds, total: course ? course.rings.length : 0 }; },

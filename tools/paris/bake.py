@@ -200,6 +200,7 @@ RELIGIOUS = {'church', 'cathedral', 'chapel', 'basilica', 'mosque', 'synagogue',
 LOWTYPES = {'garage', 'garages', 'shed', 'kiosk', 'hut', 'carport', 'roof', 'toilets', 'cabin', 'bunker', 'container', 'greenhouse'}
 INDUSTRIAL = {'industrial', 'warehouse', 'retail', 'train_station', 'transportation', 'parking', 'service', 'hangar',
               'sports_hall', 'stadium', 'supermarket', 'manufacture', 'storage_tank', 'construction'}
+MODERN = {'retail', 'train_station', 'transportation', 'parking', 'sports_hall', 'stadium', 'supermarket', 'service', 'commercial', 'office'}
 MANSARD_TYPES = {'yes', 'apartments', 'residential', 'hotel', 'dormitory', 'terrace', 'school', 'university', 'public',
                  'civic', 'government', 'college', 'townhall', 'house', 'office', 'commercial', 'mixed_use', 'hospital'}
 FLAT, MANSARD, DOME, PYRAMID = 0, 1, 2, 3
@@ -360,6 +361,8 @@ for oid, t, p, is_part in keep:
         rc = tuple(int(g + (c - g) * keep) for c in rc)
     roof_rgb = mix(rbase, rc, 0.8) if rc else rbase
     flags = 0 if (b in RELIGIOUS or b in INDUSTRIAL or b in LOWTYPES or shape == DOME and is_part and wall < 6) else 1
+    if flags == 0 and b in MODERN and wall >= 8:
+        flags = 2  # big stations, shops, halls: glass bands instead of Haussmann windows
     vols.append(dict(oid=oid, b=b, p=p, part=is_part, wall=wall, minh=minh, rh=rh, shape=shape, flags=flags,
                      wall_rgb=wall_rgb, roof_rgb=roof_rgb))
 

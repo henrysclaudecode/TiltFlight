@@ -44,7 +44,20 @@ export async function createParis(scene, renderer, { radius }) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vInfo;\nvarying vec3 vW;\nvarying vec3 vNw;\nvarying float vDist;\nfloat h11(float n) { return fract(sin(n * 12.9898) * 43758.5453); }')
       .replace('#include <color_fragment>', `diffuseColor.rgb *= pow(vColor, vec3(2.2)); // stored as sRGB bytes
-        if (vInfo.y > 0.5 && abs(vNw.y) < 0.3) {
+        if (vInfo.y > 1.5 && abs(vNw.y) < 0.3) {
+          // stations, shops and halls: ribbons of glass between concrete bands
+          float S = ${S.toFixed(3)};
+          float rel = vW.y - vInfo.x;
+          float fromTop = vInfo.z - vW.y;
+          float along = -vW.x * vNw.z + vW.z * vNw.x;
+          float fy = fract(rel / (4.2 * S));
+          float fade = 1.0 - smoothstep(1400.0, 3200.0, vDist);
+          vec3 base = diffuseColor.rgb; vec3 c = base;
+          if (fy > 0.3 && fy < 0.88) c = abs(fract(along / (1.6 * S)) - 0.5) > 0.46 ? base * 0.75 : vec3(0.12, 0.15, 0.18);
+          if (rel < 4.2 * S && fy > 0.12 && fy < 0.88) c = vec3(0.1, 0.12, 0.14);
+          if (fromTop < 0.6 * S) c = base * 1.12;
+          diffuseColor.rgb = mix(base, c, fade);
+        } else if (vInfo.y > 0.5 && abs(vNw.y) < 0.3) {
           // a Haussmann front: rusticated shops, tall windows in stone surrounds,
           // iron balconies on the 2nd and top floors, the cornice under the roof
           float S = ${S.toFixed(3)};

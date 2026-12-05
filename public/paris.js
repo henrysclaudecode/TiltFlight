@@ -53,7 +53,7 @@ export function forEachBuilding(city, tileIndex, fn) {
         min: dv.getUint16(at + 4, true) / 10,
         roofH: dv.getUint16(at + 6, true) / 10,
         shape: dv.getUint8(at + 8),
-        windows: dv.getUint8(at + 9) & 1,
+        windows: dv.getUint8(at + 9) & 3, // 0 plain, 1 Haussmann windows, 2 modern glass bands
         wall: [dv.getUint8(at + 10), dv.getUint8(at + 11), dv.getUint8(at + 12)],
         roof: [dv.getUint8(at + 13), dv.getUint8(at + 14), dv.getUint8(at + 15)],
       };
@@ -191,7 +191,7 @@ export function makeParisHitTest(paris, radius) {
       minZ = Math.min(minZ, r0[i + 1]); maxZ = Math.max(maxZ, r0[i + 1]);
     }
     const roof = b.shape === SHAPE.FLAT ? 0 : b.roofH * (b.shape === SHAPE.MANSARD ? 0.7 : 0.85);
-    solids.push({ rings: b.rings, bottom: b.min > 0 ? b.base + b.min : -1e9, top: b.base + b.top + roof, minX, maxX, minZ, maxZ });
+    solids.push({ rings: b.rings, bottom: b.min > 0 ? b.base + b.min : -1e9, top: b.base + b.top + roof, wallTop: b.base + b.top, minX, maxX, minZ, maxZ });
   });
   // the hand-made landmarks (landmarks.js)
   const parts = [...landmarkParts(paris.meta, (x, z) => terrainAt(paris.terrain, x, z)), ...bridgeParts(paris)];
@@ -203,8 +203,26 @@ export function makeParisHitTest(paris, radius) {
     }
     solids.push({ rings: [s.ring], bottom: s.bottom, top: s.top, minX, maxX, minZ, maxZ });
   }
+  // trees inside a footprint stand on the roof (as paris-worker.js draws them)
+  const nBuild = solids.length; const bgrid = new Map();
+  for (let idx = 0; idx < nBuild; idx++) {
+    const s = solids[idx]; if (s.wallTop === undefined) continue;
+    for (let i = Math.floor(s.minX / CELL); i <= Math.floor(s.maxX / CELL); i++) {
+      for (let j = Math.floor(s.minZ / CELL); j <= Math.floor(s.maxZ / CELL); j++) { const k = i * 100000 + j; let l = bgrid.get(k); if (!l) bgrid.set(k, (l = [])); l.push(idx); }
+    }
+  }
+  const roofAt = (x, z) => {
+    let top = -1e9;
+    for (const idx of bgrid.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL)) || []) {
+      const s = solids[idx];
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ || !insideRing(s.rings[0], x, z)) continue;
+      if (s.rings.slice(1).some((r) => insideRing(r, x, z))) continue;
+      top = Math.max(top, s.wallTop);
+    }
+    return top;
+  };
   forEachTree(paris.trees, null, (t) => {
-    const y = terrainAt(paris.terrain, t.x, t.z);
+    const y = Math.max(terrainAt(paris.terrain, t.x, t.z), roofAt(t.x, t.z));
     // the crown (a ball around 62% of the height); trunks are thin enough to ignore
     const r = Math.max(2, t.crown * 0.75);
     solids.push({ tree: true, x: t.x, z: t.z, y: y + t.h * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });

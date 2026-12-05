@@ -58,7 +58,6 @@ Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Ti
 | **BOOST** (hold) | Extra speed while the meter lasts (8 s, refills in 5 s) |
 | Recenter | Makes your current grip "level" |
 | Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
-| Main menu: Graphics (left/right) | High (sun shadows, close-up detail: dormers, chimneys, awnings, street lamps, parked cars; furthest view) / Low (for slower computers) |
 | Escape | Ends the run straight away |
 | **REWIND** (Time Trial and Race, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
 

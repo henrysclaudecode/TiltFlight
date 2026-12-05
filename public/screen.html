@@ -54,25 +54,13 @@
   <!-- Main menu -->
   <section id="ui-menu" class="panel-screen hidden">
     <div class="card menu-card">
-      <div class="best">
-        <svg class="crown" viewBox="0 0 64 48" aria-hidden="true">
-          <path d="M4 14 L18 28 L32 6 L46 28 L60 14 L54 42 L10 42 Z" fill="#f5b81c" stroke="#a8740a" stroke-width="2.5" stroke-linejoin="round"/>
-          <circle cx="4" cy="14" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
-          <circle cx="32" cy="6" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
-          <circle cx="60" cy="14" r="4" fill="#f5b81c" stroke="#a8740a" stroke-width="2"/>
-          <rect x="10" y="36" width="44" height="6" fill="#d99a12"/>
-        </svg>
-        <div class="best-grid" id="best-grid"></div>
-        <div class="best-caption" id="best-caption"></div>
-      </div>
       <h1 class="logo small">Tilt<span>Flight</span></h1>
       <ul class="options" id="menu-options">
         <li data-action="free">Free Flight</li>
         <li data-action="trial">Time Trial</li>
         <li data-action="race">Race</li>
-        <li data-action="records">Best Records</li>
+        <li data-action="records">Records</li>
         <li data-action="sensitivity" class="setting">Turn sensitivity <span class="setting-value"><span class="arrow">&#9664;</span><span id="menu-sensitivity">Medium</span><span class="arrow">&#9654;</span></span></li>
-        <li data-action="graphics" class="setting">Graphics <span class="setting-value"><span class="arrow">&#9664;</span><span id="menu-graphics">High</span><span class="arrow">&#9654;</span></span></li>
       </ul>
       <p class="help">Use the arrows and OK on your phone &middot; left/right changes a setting</p>
     </div>
@@ -87,14 +75,14 @@
     </div>
   </section>
 
-  <!-- Best records -->
+  <!-- Records -->
   <section id="ui-records" class="panel-screen hidden">
     <div class="card records-card">
-      <h2>Best Records</h2>
-      <div class="tabs" id="records-tabs"></div>
+      <h2>Records</h2>
+      <ul class="options" id="records-options"></ul>
+      <div class="best-caption" id="records-caption"></div>
       <ol id="records-list" class="records"></ol>
-      <ul class="options"><li class="selected">Back</li></ul>
-      <p class="help">&#9664; &#9654; switch tabs &middot; OK to go back</p>
+      <p class="help">&#9650; &#9660; choose a row &middot; &#9664; &#9654; change it &middot; OK on Back to return</p>
     </div>
   </section>
 
