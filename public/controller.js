@@ -200,10 +200,7 @@
     emitBtn('ok');
   });
 
-  press($('rewind-btn'), () => {
-    hideConfirm();
-    emitBtn('rewind');
-  });
+  press($('rewind-btn'), () => emitBtn('rewind'));
 
   press($('recenter-btn'), () => {
     recenter();
