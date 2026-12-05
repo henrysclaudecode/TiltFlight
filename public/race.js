@@ -449,7 +449,11 @@ function think(race, bot, dtThink) {
     if (left && !right) roll = -MAX_BANK * DEG;
     else if (right && !left) roll = MAX_BANK * DEG;
     else roll = yawErr > 0 ? -MAX_BANK * DEG : MAX_BANK * DEG;
-    if (probe(p.yaw, 20) && p.pos.y < 30) pitch = 30 * DEG;
+    if (probe(p.yaw, 20) && p.pos.y < 30) {
+      // climb away, unless the route itself goes through a gap there (under a bridge): then hold its height
+      const routeClear = !race.hits(course.path.pointAt(bot.u + 20));
+      pitch = routeClear ? clamp(slope + (ty - p.pos.y) * 0.2, -0.6, 0.6) : 30 * DEG;
+    }
   }
   if (p.pos.y < Math.min(9, yHere - 6)) pitch = Math.max(pitch, 20 * DEG);
 

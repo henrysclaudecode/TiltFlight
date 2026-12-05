@@ -120,9 +120,8 @@ river = float(np.percentile(H[inside], 2))
 print('terrain: river level', round(river, 1), 'max', round(float(H[inside].max()), 1))
 H = np.maximum(H - river, 0) * S
 
-# water flattens the terrain to the river level: the Seine runs about 4 m (real) below the
-# quays, so the bridges have room for a plane under their arches
-RIVER = -4.0 * S
+# water flattens the terrain to the river level
+RIVER = 0.0
 water_polys = []
 for kind, oid, fw, t, rings in data['areas']:
     if kind == 'g' and (t.get('natural') == 'water' or t.get('waterway') in ('riverbank', 'dock', 'canal') or t.get('landuse') in ('basin', 'reservoir')):

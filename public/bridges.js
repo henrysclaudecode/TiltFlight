@@ -5,11 +5,30 @@
 import { terrainAt } from './paris.js';
 
 const EPS = 0.01;
+// Bridges raised above their real height so a course ring fits under an arch (game metres added at the crown).
+// The Pont Marie's middle sits on a gentle hump: the gap under it is meant to be tight.
+const LIFT = { 'Pont Marie': 4.4 };
 
 export function bridgeParts(paris) {
   const S = paris.meta.scale; const T = paris.terrain;
   const out = [];
-  for (const br of paris.bridges || []) {
+  // A raised bridge takes in its pavements (OSM maps them as separate unnamed footbridges
+  // beside the road): they rise with it instead of blocking the gap under it.
+  const list = (paris.bridges || []).map((b) => ({ ...b }));
+  const segDist = (pts, x, z) => { let m = Infinity; for (let i = 2; i < pts.length; i += 2) { const ax = pts[i - 2]; const az = pts[i - 1]; const dx = pts[i] - ax; const dz = pts[i + 1] - az; const l2 = dx * dx + dz * dz || 1; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)); m = Math.min(m, Math.hypot(ax + dx * t - x, az + dz * t - z)); } return m; };
+  const drop = new Set();
+  for (const main of list) {
+    if (!LIFT[main.name]) continue;
+    let half = main.w / 2;
+    list.forEach((o, k) => {
+      if (o === main || o.name || !o.foot) return;
+      const n = o.pts.length / 2; const mx = o.pts[(n >> 1) * 2]; const mz = o.pts[(n >> 1) * 2 + 1];
+      const d = segDist(main.pts, mx, mz);
+      if (d < main.w / 2 + o.w / 2 + 3 * S) { drop.add(k); half = Math.max(half, d + o.w / 2); }
+    });
+    main.w = half * 2;
+  }
+  for (const br of list.filter((_, k) => !drop.has(k))) {
     const p = []; for (let i = 0; i < br.pts.length; i += 2) p.push([br.pts[i], br.pts[i + 1]]);
     const seg = []; let L = 0;
     for (let i = 1; i < p.length; i++) { const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (l > EPS) { seg.push({ a: p[i - 1], b: p[i], s0: L, l }); L += l; } }
@@ -26,7 +45,10 @@ export function bridgeParts(paris) {
     const water = Math.min(...hs);
     if (bank - water < 3) continue;
     const low = bank - water < 9 * S; // canal footbridges: hump over the water
-    const top = bank + (low ? 2.2 * S : 0.4 * S);
+    const top0 = bank + (low ? 2.2 * S : 0.4 * S);
+    // a raised bridge climbs from its ends (ramps over the first and last quarter) to a level middle
+    const lift = LIFT[br.name] || 0; const ramp = L * 0.25;
+    const topAt = (s) => { if (!lift) return top0; const f = Math.max(0, Math.min(1, Math.min(s, L - s) / ramp)); return top0 + lift * f * f * (3 - 2 * f); };
     const thick = (br.foot ? 0.9 : 1.6) * S;
     const wet = hs.map((h) => h < bank - 3);
     const k0 = wet.indexOf(true); const k1 = wet.lastIndexOf(true);
@@ -39,10 +61,10 @@ export function bridgeParts(paris) {
     const span = (sb - sa) / n;
     const pierW = 3.6 * S;
     const under = (s) => {
-      if (s < sa || s > sb) return Math.min(top - thick, terrainAt(T, at(s).x, at(s).z)) - 3; // abutments: solid down to the ground
+      if (s < sa || s > sb) return Math.min(topAt(s) - thick, terrainAt(T, at(s).x, at(s).z)) - 3; // abutments: solid down to the ground
       const u = (s - sa) / span; const k = Math.min(n - 1, Math.floor(u)); const f = u - k;
       const rise = Math.min(6 * S, span * (iron ? 0.08 : 0.16));
-      return top - thick - rise * (1 - Math.sin(Math.PI * f));
+      return topAt(s) - thick - rise * (1 - Math.sin(Math.PI * f));
     };
     const half = br.w / 2;
     const mat = br.rail ? 'steel' : (iron ? 'ironsolid' : 'bstone');
@@ -58,7 +80,16 @@ export function bridgeParts(paris) {
       const nx = -dz * half; const nz = dx * half;
       const u0 = under(s0); const u1 = under(s1);
       const ring = (y0, y1) => [[A.x - nx, A.z - nz, y0], [B.x - nx, B.z - nz, y1], [B.x + nx, B.z + nz, y1], [A.x + nx, A.z + nz, y0]];
-      out.push({ id: 'bridge', mat, capTop: br.rail ? 'ballast' : (br.foot ? 'planks' : 'asphalt'), bot: ring(u0, u1), top: ring(top, top), y0: Math.min(u0, u1), y1: top, ground: s0 < sa || s1 > sb });
+      const t0 = topAt(s0); const t1 = topAt(s1);
+      out.push({ id: 'bridge', mat, capTop: br.rail ? 'ballast' : (br.foot ? 'planks' : 'asphalt'), bot: ring(u0, u1), top: ring(t0, t1), y0: Math.min(u0, u1), y1: Math.max(t0, t1), ground: s0 < sa || s1 > sb });
+      // parapets / railings along this slice (they follow a raised deck)
+      for (const side of [-1, 1]) {
+        const o = side * half; const t = 0.45 * S * side;
+        const P = (q, k) => [q.x - dz * k, q.z + dx * k];
+        const r2 = [P(A, o), P(B, o), P(B, o - t), P(A, o - t)];
+        const yb = [t0, t1, t1, t0]; const ht = 1.1 * S;
+        out.push({ id: 'bridge', mat: iron || br.rail ? 'railing' : 'bstone', bot: r2.map((v, k) => [...v, yb[k]]), top: r2.map((v, k) => [...v, yb[k] + ht]), y0: Math.min(t0, t1), y1: Math.max(t0, t1) + ht, ground: false });
+      }
     }
     // piers with pointed cutwaters
     for (let k = 1; k < n; k++) {
@@ -68,16 +99,6 @@ export function bridgeParts(paris) {
       const ring = [P(-h, -w), P(0, -tip), P(h, -w), P(h, w), P(0, tip), P(-h, w)];
       const yTop = under(s) + 0.2;
       out.push({ id: 'bridge', mat: iron ? 'steel' : 'bstone', bot: ring.map((v) => [...v, water - 3]), top: ring.map((v) => [...v, yTop]), y0: water - 3, y1: yTop, ground: true });
-    }
-    // parapets / railings
-    for (const g of seg) {
-      const dx = (g.b[0] - g.a[0]) / g.l; const dz = (g.b[1] - g.a[1]) / g.l;
-      for (const side of [-1, 1]) {
-        const o = side * half; const t = 0.45 * S * side;
-        const ring = [[g.a[0] - dz * o, g.a[1] + dx * o], [g.b[0] - dz * o, g.b[1] + dx * o], [g.b[0] - dz * (o - t), g.b[1] + dx * (o - t)], [g.a[0] - dz * (o - t), g.a[1] + dx * (o - t)]];
-        const yb = top; const yt = top + 1.1 * S;
-        out.push({ id: 'bridge', mat: iron || br.rail ? 'railing' : 'bstone', bot: ring.map((v) => [...v, yb]), top: ring.map((v) => [...v, yt]), y0: yb, y1: yt, ground: false });
-      }
     }
   }
   return out;
