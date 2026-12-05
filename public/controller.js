@@ -202,6 +202,36 @@
 
   document.querySelectorAll('#screen-menu [data-btn]').forEach((el) => press(el, () => emitBtn(el.dataset.btn)));
 
+  // Volume sliders: drag anywhere on the track, no steps; the big screen saves the values.
+  const volumes = { music: 0.6, sfx: 0.6 };
+  let lastVolSend = 0; let volTimer = null;
+  function drawVolumes() {
+    document.querySelectorAll('.vol-track').forEach((t) => {
+      const v = volumes[t.dataset.vol];
+      t.querySelector('.vol-fill').style.width = `${v * 100}%`;
+      t.querySelector('.vol-knob').style.left = `${v * 100}%`;
+    });
+  }
+  function sendVolumes() {
+    clearTimeout(volTimer);
+    const wait = 50 - (performance.now() - lastVolSend);
+    if (wait > 0) { volTimer = setTimeout(sendVolumes, wait); return; }
+    lastVolSend = performance.now();
+    if (socket && socket.connected) socket.emit('volume', { ...volumes });
+  }
+  document.querySelectorAll('.vol-track').forEach((t) => {
+    const read = (e) => {
+      const r = t.getBoundingClientRect();
+      volumes[t.dataset.vol] = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      drawVolumes(); sendVolumes();
+    };
+    t.addEventListener('pointerdown', (e) => { e.preventDefault(); t.setPointerCapture(e.pointerId); t.classList.add('dragging'); read(e); });
+    t.addEventListener('pointermove', (e) => { if (t.classList.contains('dragging')) { e.preventDefault(); read(e); } });
+    const end = () => t.classList.remove('dragging');
+    t.addEventListener('pointerup', end); t.addEventListener('pointercancel', end);
+  });
+  drawVolumes();
+
   press($('center-ok'), () => {
     calibrate(screenAngle());
     emitBtn('ok');
@@ -228,8 +258,6 @@
   function setThrottle(v) {
     let t = Math.min(1, Math.max(0, v));
     for (const n of NOTCHES) if (Math.abs(t - n) < 0.035) t = n; // notches catch
-    const crossed = NOTCHES.some((n) => (throttle - n) * (t - n) < 0 || (t === n && throttle !== n));
-    if (crossed && navigator.vibrate) navigator.vibrate(12);
     throttle = t;
     drawThrottle();
     try { localStorage.setItem(THROTTLE_KEY, String(throttle)); } catch (_) { /* storage blocked */ }
@@ -378,8 +406,10 @@
       $('wait-text').textContent = 'Reconnecting…';
     });
     socket.on('mode', setMode);
-    socket.on('vibrate', (pattern) => {
-      if (navigator.vibrate) navigator.vibrate(pattern || [180, 60, 180]);
+    socket.on('volume', (v) => {
+      if (!v || document.querySelector('.vol-track.dragging')) return;
+      volumes.music = Math.min(1, Math.max(0, +v.music || 0)); volumes.sfx = Math.min(1, Math.max(0, +v.sfx || 0));
+      drawVolumes();
     });
     socket.on('replaced', () => {
       socket.io.opts.reconnection = false;

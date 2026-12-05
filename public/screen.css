@@ -437,3 +437,16 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
 .records li.missing .time, .records li.missing .date { color: var(--muted); }
 .records li.race-row { grid-template-columns: auto auto 1fr auto; }
 #records-caption { text-align: center; margin: 1.2vh 0 0.6vh; }
+
+/* Press to start (sound needs a click on this page) */
+.gate { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 50; }
+body.gated .gate { display: flex; }
+body.gated .panel-screen, body.gated #hud { display: none !important; }
+.gate-card { text-align: center; }
+.gate-text { font-size: clamp(22px, 2.4vw, 36px); font-weight: 800; margin: 2vh 0 1.6vh; }
+.gate-btn {
+  font: inherit; font-size: clamp(22px, 2.4vw, 36px); font-weight: 800; color: #1a0d00; background: var(--orange);
+  border: none; border-radius: 999px; padding: 0.55em 2.4em; cursor: pointer; box-shadow: 0 6px 0 rgba(0,0,0,0.25);
+}
+.gate-btn:hover { filter: brightness(1.08); }
+.gate-btn:active { transform: translateY(3px); box-shadow: 0 3px 0 rgba(0,0,0,0.25); }

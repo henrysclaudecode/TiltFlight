@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { createParis } from './paris-scene.js';
 import { RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS } from './world.js';
 import { buildParisCourses } from './paris-courses.js';
+import { createAudio } from './audio.js';
 import {
   CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
   stepPlane, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
@@ -45,6 +46,16 @@ const DEG = Math.PI / 180;
 const ordinal = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const $ = (id) => document.getElementById(id);
+
+// Sound (big screen). Volumes are changed with the phone's sliders and saved here.
+const VOLUME_KEY = 'tiltflight.volume.v1';
+const audio = createAudio();
+try { const v = JSON.parse(localStorage.getItem(VOLUME_KEY) || 'null'); if (v) audio.setVolumes(v); } catch (_) { /* storage blocked */ }
+function setVolumes(v) {
+  if (!v || typeof v !== 'object') return;
+  audio.setVolumes(v);
+  try { localStorage.setItem(VOLUME_KEY, JSON.stringify(audio.volumes)); } catch (_) { /* storage blocked */ }
+}
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, lights
@@ -508,7 +519,7 @@ function checkRing(a, b) {
     if (gameMode === 'race') finishRace(); else finishTrial();
     return;
   }
-  socket.emit('vibrate', [35]);
+  audio.ring();
   showRings();
   pulseCounter();
 }
@@ -655,6 +666,8 @@ function setState(next) {
   $('hud').classList.toggle('race', gameMode === 'race');
   if (next !== 'countdown' && next !== 'rewinding') $('ui-countdown').classList.add('hidden');
 
+  audio.music(['title', 'menu', 'courses', 'records', 'over', 'center'].includes(next) && !(next === 'center' && resumeAfterCenter));
+  audio.pause(next === 'paused');
   if (next === 'menu') renderMenu();
   if (next === 'courses') renderCourses();
   if (next === 'records') renderRecords();
@@ -898,6 +911,7 @@ function startCountdown(kind = 'countdown') {
   let i = 0;
   const tick = () => {
     el.textContent = steps[i];
+    audio.beep(steps[i] === 'GO!');
     el.classList.remove('hidden', 'pop');
     void el.offsetWidth;
     el.classList.add('pop');
@@ -929,6 +943,7 @@ function rewind() {
   flight.boostLocked = locked;
   flight.time = time;
   rewinds++;
+  audio.rewind();
   if (race) { race.you.active = false; resetPlayerProgress(race, ringIndex); }
   showRings();
   startCountdown('rewinding');
@@ -941,28 +956,31 @@ function endRun(crashed) {
     lastRun = { time: flight.time, crashed, finished: false, best: false, rewinds };
   } else {
     lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6) }), rewinds: 0 };
+    if (lastRun.best) audio.newRecord();
   }
   overIndex = 0;
 }
 
 function finishTrial() {
-  socket.emit('vibrate', [80, 60, 80, 60, 200]);
+  audio.finish();
   const best = saveTo(trialKey(course.id), flight.time, false);
   if (best && rec) {
     recordFrame();
     rec.t = flight.time;
     saveGhost(course.id, rec);
   }
+  if (best) audio.newRecord();
   lastRun = { time: flight.time, crashed: false, finished: true, best, rewinds, ghostTime: racingGhost() ? ghost.t : null };
   overIndex = 0;
   setState('over');
 }
 
 function finishRace() {
-  socket.emit('vibrate', [80, 60, 80, 60, 200]);
+  audio.finish();
   race.you.finish = race.t;
   const place = standings(race).indexOf(race.you) + 1;
   const best = saveRaceResult(course.id, race.skillId, place, flight.time);
+  if (best.place || best.time) audio.newRecord();
   lastRun = { time: flight.time, crashed: false, finished: true, best, place };
   overIndex = 0;
   setState('over');
@@ -972,7 +990,7 @@ function crash() {
   if (state !== 'flight') return;
   explode(flight.pos.clone(), flight.vel.clone());
   plane.visible = false;
-  socket.emit('vibrate', [220, 80, 220]);
+  audio.crash();
   if (gameMode === 'race') {
     // Races go on: back to the last ring after a short look at the crash.
     race.you.active = false;
@@ -992,6 +1010,7 @@ function moveIndex(name, index, count) {
 }
 
 function onButton(name) {
+  if (['menu', 'courses', 'records', 'over', 'center'].includes(state)) audio.ui(name === 'ok' ? 'select' : 'move');
   switch (state) {
     case 'menu': {
       const items = $('menu-options').children;
@@ -1069,6 +1088,7 @@ function onButton(name) {
 function onControllerStatus(connected) {
   const wasConnected = controllerConnected;
   controllerConnected = connected;
+  if (connected) socket.emit('volume', audio.volumes); // the phone's sliders start where you left them
   if (connected && !wasConnected) {
     if (state === 'paused') {
       if (pausedFrom === 'run') startCentering(true);
@@ -1274,8 +1294,6 @@ function runRace(dt) {
   for (const e of race.events) {
     if (e.type === 'crash') {
       explode(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), new THREE.Vector3(e.vel.x, e.vel.y, e.vel.z), [e.bot.ps.body, e.bot.ps.wing, 0x1d2330], false);
-    } else if (e.type === 'bump' && (e.a.isPlayer || e.b.isPlayer)) {
-      socket.emit('vibrate', [Math.round(Math.min(160, 40 + e.strength * 2))]);
     }
   }
   race.events.length = 0;
@@ -1293,6 +1311,7 @@ function runRace(dt) {
 const socket = io({ query: { role: 'screen' }, transports: ['websocket'] });
 socket.on('controller-status', ({ connected }) => onControllerStatus(connected));
 socket.on('btn', onButton);
+socket.on('volume', setVolumes);
 socket.on('input', (data) => {
   if (!Array.isArray(data)) return;
   input.roll = Number(data[0]) || 0;
@@ -1317,7 +1336,15 @@ fetch('/api/info')
 resetFlight();
 setState('title');
 
+// "Press to start": the click lets the browser play sound; then the QR code shows.
+document.body.classList.add('gated');
+$('gate-btn').addEventListener('click', () => {
+  audio.unlock();
+  document.body.classList.remove('gated');
+});
+
 const clock = new THREE.Clock();
+const camDir = new THREE.Vector3();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
 
@@ -1367,6 +1394,14 @@ function frame() {
   if (RUN_VIEW_STATES.includes(state)) updateHud();
   if (state !== 'flight') hud.arrow.classList.add('hidden');
 
+  const flyingNow = plane.visible && ['flight', 'countdown', 'rewinding'].includes(state) || (state === 'paused' && resumeAfterCenter);
+  camera.getWorldDirection(camDir);
+  audio.update({
+    flying: flyingNow, speed: state === 'flight' ? flight.speed : (gameMode === 'free' ? freeCruise() : CRUISE_SPEED), cruise: CRUISE_SPEED,
+    boosting: state === 'flight' && flight.boosting, agl: flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z),
+    listener: camera.position, forward: camDir,
+    rivals: race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : [],
+  }, dt);
   parisWorld.update(camera.position);
   updateSun();
   renderer.render(scene, camera);
@@ -1385,6 +1420,7 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
+  get audio() { return { running: audio.running, volumes: audio.volumes }; },
   get graphics() { return 'high'; },
   get input() { return { ...input }; },
   buildingCount: hits.count,

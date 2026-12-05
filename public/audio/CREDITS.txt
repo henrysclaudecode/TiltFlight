@@ -1,0 +1,7 @@
+Sounds (all Creative Commons 0, from freesound.org):
+  prop.ogg  "Prop Plane" by Mozfoo  https://freesound.org/s/440163/
+  jet.ogg  "G08-25_4-E Jet Constant Noise" by craigsmith  https://freesound.org/s/437888/
+  roar.ogg  "Rocket Boost Engine Loop" by qubodup  https://freesound.org/s/146770/
+  crash.ogg  "Car Crash" by squareal  https://freesound.org/s/237375/
+  city.ogg  "Paris_traffic" by lupalenzuela  https://freesound.org/s/512142/
+music.ogg: musette waltz composed and rendered by tools/audio/make-sounds.py

@@ -345,3 +345,14 @@ body.locked #rotate { display: none !important; }
 .throttle.dragging .throttle-knob { filter: brightness(1.2); }
 #screen-flight .tilt-view { margin-left: calc(6% + 70px); }
 #screen-flight.trial .throttle { display: none; }
+
+/* Volume sliders (menus only), stacked at the bottom middle */
+.menu-mid { align-self: stretch; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6vh 4vw 2vh; }
+.volumes { width: min(40vw, 280px); display: flex; flex-direction: column; gap: 2.2vh; }
+.vol { display: flex; flex-direction: column; gap: 0.6vh; }
+.vol-label { color: var(--muted); font-size: 13px; font-weight: 700; text-align: center; letter-spacing: 0.04em; }
+.vol-track { position: relative; height: 30px; touch-action: none; }
+.vol-track::before { content: ''; position: absolute; left: 0; right: 0; top: 12px; height: 6px; border-radius: 3px; background: var(--line); }
+.vol-fill { position: absolute; left: 0; top: 12px; height: 6px; border-radius: 3px; background: var(--orange); width: 60%; }
+.vol-knob { position: absolute; top: 3px; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; background: var(--text); left: 60%; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+.vol-track.dragging .vol-knob { transform: scale(1.15); }

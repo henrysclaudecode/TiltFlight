@@ -42,3 +42,8 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Records screen (screen.js renderRecords): Course (Free Flight + 3 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
   Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
 - Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof.
+- Sound: public/audio.js (Web Audio, big screen only; unlocked by the "Press to start" button, body.gated).
+  public/audio/*.ogg are built by `python3 tools/audio/make-sounds.py` (CC0 Freesound previews -> seamless loops; music.ogg is a
+  musette waltz composed in that script, rendered as an exact loop). Small sounds (ring, beeps, clicks, fanfare, rewind, wind) are synthesized.
+  Volumes: phone sliders (menus only) -> 'volume' socket event -> screen saves localStorage tiltflight.volume.v1 and sends it back on connect.
+  No phone vibration or phone sound (user's choice).

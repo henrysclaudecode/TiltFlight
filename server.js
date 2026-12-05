@@ -117,7 +117,7 @@ io.on('connection', (socket) => {
     sendControllerStatus();
 
     socket.on('mode', (mode) => controller?.emit('mode', mode));
-    socket.on('vibrate', (pattern) => controller?.emit('vibrate', pattern));
+    socket.on('volume', (v) => controller?.emit('volume', v)); // saved volumes -> the phone's sliders
 
     socket.on('disconnect', () => {
       if (screen === socket) screen = null;
@@ -136,6 +136,7 @@ io.on('connection', (socket) => {
     // Tilt + boost packets: volatile = drop instead of queueing if late.
     socket.on('input', (data) => screen?.volatile.emit('input', data));
     socket.on('btn', (name) => screen?.emit('btn', name));
+    socket.on('volume', (v) => screen?.emit('volume', v)); // the phone's sliders -> the big screen
 
     socket.on('disconnect', () => {
       if (controller === socket) {

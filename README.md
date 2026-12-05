@@ -38,8 +38,9 @@ Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Ti
    npm start
    ```
 
-3. On the computer, open **http://localhost:3000** in Chrome, Edge or Safari.
+3. On the computer, open **http://localhost:3000** in Chrome or Edge (Safari works, but may stay silent).
    Make the window fullscreen (F11 / Ctrl+Cmd+F) for the big-screen view.
+   Click **Start** on the big screen: that turns on the music and sound and shows the QR code.
 4. Scan the QR code on screen with your phone camera.
 5. The first time, your phone shows a security warning, because the game uses
    its own local certificate (needed for the phone's tilt sensor).
@@ -89,6 +90,22 @@ Records (main menu) shows your top 3: choose Free Flight or a course, then
 Time Trial or Race, then the rival difficulty for races (up/down picks a row,
 left/right changes it). Empty places show dashes. Saved in the computer's browser.
 
+## Sound
+
+All sound comes from the big screen's speakers. In the menus the phone shows two
+sliders (Music, Sound effects) at the bottom: drag them to set the volume; the big
+screen remembers it. During a run the sliders are hidden.
+
+Music plays in the menus (a café-style musette waltz). In flight you hear the
+propeller engine (a jet roar joins while you boost), the wind, the city below when
+you fly low, the rivals' engines in races, a ding for each ring, the countdown,
+crashes, rewinds and the finish.
+
+Credits: recordings from freesound.org, all Creative Commons 0 — "Prop Plane" by
+Mozfoo, "Jet Constant Noise" by craigsmith, "Rocket Boost Engine Loop" by qubodup,
+"Car Crash" by squareal, "Paris_traffic" by lupalenzuela (see public/audio/CREDITS.txt).
+The music is composed and rendered by tools/audio/make-sounds.py.
+
 ## Troubleshooting
 
 - **QR code shows the wrong address** (for example a VPN address): stop the
@@ -114,6 +131,7 @@ tools/course-check.mjs Checks the courses against the city: `node tools/course-c
 public/paris.js        Paris data: file readers, terrain height, crash test (no Three.js)
 public/paris-scene.js  Paris on screen: streams 1 km tiles around the camera, windows shader, trees
 public/paris-worker.js Builds a tile (buildings, roofs, domes, ground texture, trees) off the main thread
+public/audio.js        Sound engine (big screen); public/audio/ built by tools/audio/make-sounds.py
 public/landmarks.js    Hand-made landmarks (shapes shared by drawing and crash test; landmarks-scene.js draws them)
 public/bridges.js      The bridges in 3D from paris/bridges.json (solid; fly under the arches)
 public/paris/          The baked Paris (city, ground, trees, terrain .bin files + meta.json)
