@@ -7,10 +7,10 @@ phone to fly an orange-and-blue plane. Three modes:
   OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
 - **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of three
   Paris courses, against a see-through ghost of your best run:
-  Seine Islands (Easy, a loop round the Ile Saint-Louis), Rue Saint-Honore (Medium, from the
-  Concorde up the Rue Royale and along the whole Rue Saint-Honore at street level) and Marais Needle
-  (Hard, the 7 m wide Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf).
-  Medium and Hard run from A to B.
+  Seine Islands (Easy, a loop round the Ile Saint-Louis), Marais Needle (Medium, the 7 m wide
+  Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf) and Montparnasse Spiral (Hard:
+  narrow Rue Delambre, two climbing laps round the Tour Montparnasse, a dive down onto the Rue de Rennes,
+  then winding streets). Medium and Hard run from A to B.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
   Rookie, Pro or Ace skill. Planes bump each other.
 

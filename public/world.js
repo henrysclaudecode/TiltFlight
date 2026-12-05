@@ -24,6 +24,24 @@ export function buildPath(course) {
   const open = course.loop === false; // a point-to-point course: start at the first point, finish at the last
   const norm = (dx, dz) => { const l = Math.hypot(dx, dz) || 1; return { x: dx / l, z: dz / l }; };
 
+  // Corners closer together than their rounded turns need share the straight between them:
+  // shrink both so the turns meet instead of overlapping (which would make the path jump back).
+  const rScale = pts.map(() => 1);
+  {
+    const tanLen = (i) => {
+      if (open && (i === 0 || i === n - 1)) return 0;
+      const p = pts[i]; const a = pts[(i - 1 + n) % n]; const c = pts[(i + 1) % n];
+      const t = Math.abs(Math.atan2((p.x - a.x) * (c.z - p.z) - (p.z - a.z) * (c.x - p.x), (p.x - a.x) * (c.x - p.x) + (p.z - a.z) * (c.z - p.z)));
+      return p.r * Math.tan(t / 2);
+    };
+    const tl = pts.map((_, i) => tanLen(i));
+    for (let i = 0; i < (open ? n - 1 : n); i++) {
+      const j = (i + 1) % n; const L = Math.hypot(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
+      const need = tl[i] * rScale[i] + tl[j] * rScale[j];
+      if (need > L * 0.98) { const f = (L * 0.98) / need; rScale[i] *= f; rScale[j] *= f; }
+    }
+  }
+
   // Work out each vertex's fillet (rounded corner).
   const verts = pts.map((p, i) => {
     const prev = pts[(i - 1 + n) % n];
@@ -36,7 +54,7 @@ export function buildPath(course) {
     const dot = din.x * dout.x + din.z * dout.z;
     const turn = Math.atan2(cross, dot); // signed turn angle
     if (Math.abs(turn) < 1e-3) return { p, din, dout, turn: 0 };
-    const R = p.r;
+    const R = p.r * (rScale[i] || 1);
     const t = R * Math.tan(Math.abs(turn) / 2);
     const t1 = { x: p.x - din.x * t, z: p.z - din.z * t };
     const t2 = { x: p.x + dout.x * t, z: p.z + dout.z * t };

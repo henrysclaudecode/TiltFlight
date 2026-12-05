@@ -97,6 +97,7 @@ export function ringCross(r, a, b) {
 // (sampled every 4 m), the route's heading, and how far along each ring is.
 // ---------------------------------------------------------------------------
 const STEP = 4;
+const LAT_MAX = 12; // furthest a rival strays from the route's centre line (m)
 export function prepareCourse(course, hits) {
   if (course.race) return course.race;
   const L = course.path.length;
@@ -208,6 +209,15 @@ export const RIVAL_SKILLS = {
 export const SKILL_ORDER = ['rookie', 'pro', 'ace'];
 
 const GRID = [{ u: 0, lat: -7 }, { u: 0, lat: 7 }, { u: -22, lat: -7 }, { u: -22, lat: 7 }];
+const GRID_FILE = [{ u: 0, lat: 0 }, { u: -20, lat: 0 }, { u: -40, lat: 0 }, { u: -60, lat: 0 }];
+// Start spots: two by two, or in single file where the street is too narrow for that.
+function gridOf(course, slot) {
+  const cr = course.race;
+  if (cr) {
+    for (let u = -24; u <= 4; u += 4) { const i = Math.max(0, Math.round(u / STEP)); if (Math.min(cr.plus[i], cr.minus[i]) < 11) return GRID_FILE[slot]; }
+  }
+  return GRID[slot];
+}
 
 function newPlane() {
   return {
@@ -233,7 +243,7 @@ function placeAt(p, course, u, lat) {
 // Grid spot (on the route) for a plane: { x, y, z, yaw }.
 export function gridSpot(course, slot) {
   const p = newPlane();
-  placeAt(p, course, GRID[slot].u, GRID[slot].lat);
+  placeAt(p, course, gridOf(course, slot).u, gridOf(course, slot).lat);
   return { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw };
 }
 
@@ -246,26 +256,26 @@ export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), 
   const bots = RIVALS.map((ps, k) => {
     const p = newPlane();
     const slot = slots[k];
-    placeAt(p, course, GRID[slot].u, GRID[slot].lat);
+    placeAt(p, course, gridOf(course, slot).u, gridOf(course, slot).lat);
     const r = seededRandom((seed | 0) + 1013 * (k + 1));
     return {
       isPlayer: false, ps, sk: skill, p, rand: r, slot,
-      u: GRID[slot].u, lat: GRID[slot].lat, ri: 0, status: 'race', timer: 0, protUntil: 0,
+      u: gridOf(course, slot).u, lat: gridOf(course, slot).lat, ri: 0, status: 'race', timer: 0, protUntil: 0,
       finish: null, crashes: 0, rewinds: 0, bumps: 0,
       thinkIn: 0, ctl: { roll: 0, pitch: 0, assisted: false, boost: false },
       pick: ps.line, pickV: ps.vert, nextPick: 120 + r() * 100, lastTurn: 1,
-      latCur: GRID[slot].lat, vertCur: 0, mistake: null, ram: null, ramCool: 3 + r() * 4,
+      latCur: gridOf(course, slot).lat, vertCur: 0, mistake: null, ram: null, ramCool: 3 + r() * 4,
     };
   });
   const you = {
-    isPlayer: true, p: player || newPlane(), slot: playerSlot, u: GRID[playerSlot].u, lat: GRID[playerSlot].lat,
+    isPlayer: true, p: player || newPlane(), slot: playerSlot, u: gridOf(course, playerSlot).u, lat: gridOf(course, playerSlot).lat,
     ri: 0, active: !!player, status: 'race', protUntil: 0, finish: null,
   };
   return { course, cr, skill, skillId, hits, ceiling, rand, t: 0, bots, you, events: [], lastBump: new Map() };
 }
 
 function rewindSpot(race, e) {
-  if (e.ri === 0) return { u: GRID[e.slot].u, lat: GRID[e.slot].lat };
+  if (e.ri === 0) return gridOf(race.course, e.slot);
   return { u: race.cr.ringU[e.ri - 1], lat: 0 };
 }
 
@@ -339,7 +349,7 @@ function think(race, bot, dtThink) {
   const margin = sk.margin + (careful ? 2 : 0);
   const maxPlus = Math.max(0, room.plus - margin);
   const maxMinus = Math.max(0, room.minus - margin);
-  const clampLat = (v) => clamp(v, -maxMinus, maxPlus);
+  const clampLat = (v) => clamp(v, -Math.min(maxMinus, LAT_MAX), Math.min(maxPlus, LAT_MAX)); // open air: stay near the line
 
   // pick < 0 = inside of the coming turn
   const wantSide = -bot.pick * side;
