@@ -860,8 +860,8 @@ function renderRaceOver() {
   $('over-time').textContent = formatTime(lastRun.time);
   $('over-time').classList.toggle('void', !done);
   $('over-note').textContent = done ? '' : 'No result saved';
-  const newBest = done && (lastRun.best.place || lastRun.best.time);
-  $('over-best').textContent = lastRun.best && lastRun.best.place ? 'Best place!' : 'New best time!';
+  const newBest = done && lastRun.best.time;
+  $('over-best').textContent = 'New best time!';
   $('over-best').classList.toggle('hidden', !newBest);
   $('over-rewinds').textContent = '';
   const board = $('over-board');

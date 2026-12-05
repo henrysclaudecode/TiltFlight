@@ -175,6 +175,12 @@ function turnWithin(cr, u, dist) {
   for (let d = 8; d <= dist; d += 8) m = Math.max(m, Math.abs(wrapAngle(yawAt(cr, u + d) - y0)));
   return m;
 }
+// Tightest curve (radians per metre) between u and u + dist.
+function sharpestWithin(cr, u, dist) {
+  let m = 0;
+  for (let d = 0; d <= dist; d += 8) m = Math.max(m, Math.abs(wrapAngle(yawAt(cr, u + d + 8) - yawAt(cr, u + d - 8))) / 16);
+  return m;
+}
 // Which way the next turn goes: +1 toward +normal, -1 toward -normal, 0 none.
 function nextTurnSide(cr, u, dist) {
   const y0 = yawAt(cr, u);
@@ -412,7 +418,7 @@ function think(race, bot, dtThink) {
 
   // Rings: line up on the middle of the next ring well before it.
   const ringU = cr.ringU[bot.ri];
-  if (ringU != null && ringU - bot.u < spd * 2.2 + 25 && ringU - bot.u > -10) {
+  if (ringU != null && ringU - bot.u < spd * (spd > 60 ? 3.2 : 2.2) + 25 && ringU - bot.u > -10) {
     const tight = bot.mistake && bot.mistake.kind === 'drift' ? 6 : 2;
     lat = clamp(lat, -tight, tight);
     vert = clamp(vert, -tight, tight);
@@ -463,7 +469,11 @@ function think(race, bot, dtThink) {
 
   // Boost: on straights it can see the end of, in its own style.
   const horizon = Math.max(spd, 60) * sk.brake;
-  const straight = turnWithin(cr, bot.u, horizon) < 12 * DEG;
+  // Pros and Aces also boost through bends wide enough to take at full boost
+  // (Downtown Loop's sweeping corners); tight 90-degree corners never are.
+  const turnAhead = turnWithin(cr, bot.u, horizon);
+  const boostable = sk.margin < 4 && turnAhead < 50 * DEG && sharpestWithin(cr, bot.u, horizon) * BOOST_SPEED <= 0.92 * MAX_TURN_RATE * DEG;
+  const straight = turnAhead < 12 * DEG || boostable;
   let boost = false;
   if (straight) {
     const roomy = sk.margin < 4 || Math.min(...Object.values(roomAhead(cr, bot.u, horizon))) > 9; // Rookies don't boost into squeezes
