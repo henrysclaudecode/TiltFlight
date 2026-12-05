@@ -85,10 +85,9 @@ you go back to your last ring with a 3-2-1 while the others fly on, then you're
 see-through (no bumps) for 2 seconds. The race ends when you cross the finish;
 rivals still flying keep going and their times fill in on the results.
 
-The main menu's crown row follows the highlighted mode: your longest Free
-Flight, your best Time Trial times, or your best Race place and time (for the
-rival skill you last used). Best Records has a tab for each (left/right to
-switch), plus a Races tab, saved in the computer's browser.
+Records (main menu) shows your top 3: choose Free Flight or a course, then
+Time Trial or Race, then the rival difficulty for races (up/down picks a row,
+left/right changes it). Empty places show dashes. Saved in the computer's browser.
 
 ## Troubleshooting
 
