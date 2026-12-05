@@ -33,17 +33,17 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
-const BOUNDARY = 1470;            // past this the plane is steered back
+const BOUNDARY = 2470;            // past this the plane is steered back
 const PLANE_RADIUS = 3.2;         // collision radius, m
-const SPAWN = { x: 0, y: 95, z: 1560, yaw: 0 };
-const RECORDS_KEY = 'tiltflight.records.v4';
+const SPAWN = { x: 0, y: 95, z: 2560, yaw: 0 };
+const RECORDS_KEY = 'tiltflight.records.v5';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 
 // The city and courses changed: clear times and ghosts saved by older versions.
 try {
   Object.keys(localStorage)
-    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+|ghost\.[a-z]+)\.v[123]$/.test(k))
+    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+|ghost\.[a-z]+)\.v[1-4]$/.test(k))
     .forEach((k) => localStorage.removeItem(k));
 } catch (_) { /* storage blocked */ }
 
@@ -63,9 +63,9 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 const SKY = new THREE.Color(0xb9d3ea);
 scene.background = SKY;
-scene.fog = new THREE.Fog(SKY, 450, 2300);
+scene.fog = new THREE.Fog(SKY, 500, 2600);
 
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 4000);
+const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 5000);
 camera.position.set(0, 300, 1900);
 
 scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x6f6a62, 1.35));
@@ -96,13 +96,13 @@ function makeGroundTexture() {
   g.strokeRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(60, 60); // 6000 m / 60 = 100 m per tile
+  tex.repeat.set(100, 100); // 10000 m / 100 = 100 m per tile
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(6000, 6000),
+  new THREE.PlaneGeometry(10000, 10000),
   new THREE.MeshLambertMaterial({ map: makeGroundTexture() }),
 );
 ground.rotation.x = -Math.PI / 2;
@@ -427,8 +427,8 @@ function placeChaseCamera(snap, dt = 0.016) {
 let orbitAngle = 0;
 function orbitCamera(dt) {
   orbitAngle += dt * 0.05;
-  const r = 1750;
-  camera.position.set(Math.sin(orbitAngle) * r, 430, Math.cos(orbitAngle) * r);
+  const r = 1900;
+  camera.position.set(Math.sin(orbitAngle) * r, 480, Math.cos(orbitAngle) * r);
   camera.up.set(0, 1, 0);
   camera.lookAt(0, 40, 0);
 }
@@ -468,7 +468,7 @@ ghostPlane.traverse((o) => { if (o.isMesh) o.material = ghostMat; });
 ghostPlane.visible = false;
 scene.add(ghostPlane);
 
-const ghostKey = (id) => `tiltflight.ghost.${id}.v4`;
+const ghostKey = (id) => `tiltflight.ghost.${id}.v5`;
 let ghostOn = (() => { try { return localStorage.getItem(GHOST_SETTING_KEY) !== 'off'; } catch (_) { return true; } })();
 let ghost = null; // { t, f: [x,y,z,yaw,pitch,roll, ...] every GHOST_SAMPLE s, rings: [time at each ring] }
 let rec = null;   // the run being recorded, same shape
@@ -573,7 +573,7 @@ function rewindPoint() {
 // ---------------------------------------------------------------------------
 // Records (saved in this browser)
 // ---------------------------------------------------------------------------
-const trialKey = (id) => `tiltflight.trial.${id}.v4`;
+const trialKey = (id) => `tiltflight.trial.${id}.v5`;
 
 function loadList(key) {
   try {

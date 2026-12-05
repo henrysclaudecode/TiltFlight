@@ -1,11 +1,11 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane through a 2.8 km city of grey buildings scattered (no grid) in every size and height. Two modes:
+phone to fly an orange-and-blue plane through a 4.8 km city of grey buildings scattered (no grid) in every size and height. Two modes:
 
 - **Free Flight:** see how long you can last without crashing.
 - **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
-  courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard), against
+  courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard; Medium and Hard squeeze between skyscraper pairs), against
   a see-through ghost of your best run.
 
 ## What you need

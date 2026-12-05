@@ -1,7 +1,7 @@
 // Shared world data: the city layout and the time-trial courses.
 // No Three.js in here, so the same code can be checked from Node.
 
-export const CITY_HALF = 1400;     // city spans -1400..1400 m (2.8 km square)
+export const CITY_HALF = 2400;     // city spans -2400..2400 m (4.8 km square)
 
 export const RING_RADIUS = 7;      // 14 m rings
 export const RING_HIT_RADIUS = 9;  // generous: passing near the edge still counts
@@ -44,12 +44,13 @@ export const COURSES = [
     name: 'Alley Run',
     difficulty: 'Medium',
     radius: 90,
-    clear: 12,       // narrow canyon
+    clear: 16,       // Easy width between squeezes
     canyon: true,    // walls next to it are always tall
+    squeezes: { tight: 9 },
     ringCount: 25,
-    points: [ // canyon district, south-west corner
-      [-1250, 1250, 38], [-1180, 900, 38], [-1250, 550, 38], [-1000, 620, 38], [-750, 550, 38], [-750, 950, 38],
-      [-450, 950, 38], [-450, 1250, 38], [-850, 1180, 38],
+    points: [ // canyon district, south-west; square to the city so squeezes line up
+      [-1900, 1700, 38], [-1900, 1250, 38], [-1500, 1250, 38], [-1500, 1550, 38], [-1200, 1550, 38],
+      [-1200, 1950, 38], [-1600, 1950, 38], [-1600, 1700, 38],
     ],
   },
   {
@@ -57,13 +58,12 @@ export const COURSES = [
     name: 'Tower Gates',
     difficulty: 'Hard',
     radius: 90,
-    clear: 14,
+    clear: 16,       // Easy width between squeezes
+    squeezes: { tight: 7, needle: 6 }, // these are its tower gates
     ringCount: 25,
-    gateEvery: 2, // a pair of tall towers around every 2nd ring
-    points: [ // skyscraper district, north-east corner
-      [800, 200, 45], [870, -100, 92], [800, -400, 140], [800, -800, 35], [550, -870, 82], [300, -800, 130],
-      [300, -1200, 30], [750, -1200, 145], [1200, -1200, 55], [1130, -900, 102], [1200, -600, 150],
-      [1270, -200, 98], [1200, 200, 45], [1000, 270, 45],
+    points: [ // skyscraper district, north-east; square to the city so squeezes line up
+      [1500, -1100, 45], [1500, -1500, 140], [1500, -1900, 35], [1050, -1900, 130], [1050, -2300, 30],
+      [1500, -2300, 145], [1950, -2300, 55], [1950, -1800, 150], [2200, -1800, 120], [2200, -1100, 70],
     ],
   },
 ];
@@ -201,9 +201,6 @@ export function buildCourses() {
 // rotated by `rot` around the vertical, from height y0 (0, or the top of the
 // tier below it) up to h.
 // ---------------------------------------------------------------------------
-const GATE_TOWER_GAP = 22;         // clear gap between the towers of a Tower Gates gate
-const GATE_TOWER_SIZE = 14;
-const GATE_TOWER_HEIGHT = 200;
 const CELL = 50;                   // spatial hash cell size
 
 // World offset -> the building's own axes (matches a Three.js rotation.y of rot).
@@ -280,30 +277,63 @@ function makeHash() {
   };
 }
 
-function gateTowers(courses) {
-  const towers = [];
+// Squeezes: pairs of skyscrapers, 50 m long, either side of a straight part of
+// a Medium/Hard route. Tight 23-28 m apart, needle 18-22 m.
+const SQUEEZE_LENGTH = 50;
+const SQUEEZE_WIDTH = { tight: [23, 28], needle: [18, 22] };
+function buildSqueezes(courses, rand) {
+  const out = [];
   for (const c of courses) {
-    if (!c.gateEvery) continue;
-    c.rings.forEach((r, idx) => {
-      if (r.gate || idx % c.gateEvery !== 1) return;
-      const side = { x: -r.normal.z, z: r.normal.x };
-      const l = Math.hypot(side.x, side.z) || 1;
-      const off = GATE_TOWER_GAP / 2 + GATE_TOWER_SIZE / 2;
+    if (!c.squeezes) continue;
+    const kinds = [];
+    for (const [kind, n] of Object.entries(c.squeezes)) for (let k = 0; k < n; k++) kinds.push(kind);
+    for (let k = kinds.length - 1; k > 0; k--) { const m = Math.floor(rand() * (k + 1)); [kinds[k], kinds[m]] = [kinds[m], kinds[k]]; }
+    // Spots where the route runs straight (and square) for the whole squeeze.
+    const ok = [];
+    for (let sv = 140; sv < c.path.length - 40; sv += 2) {
+      const t0 = c.path.tangentAt(sv - SQUEEZE_LENGTH / 2 - 8);
+      const t1 = c.path.tangentAt(sv + SQUEEZE_LENGTH / 2 + 8);
+      const t = c.path.tangentAt(sv);
+      const flat = (v) => Math.hypot(v.x, v.z);
+      const same = (a) => (a.x * t.x + a.z * t.z) / (flat(a) * flat(t)) > 0.99999;
+      const square = Math.abs(t.x) < 1e-3 || Math.abs(t.z) < 1e-3;
+      if (same(t0) && same(t1) && square) ok.push(sv);
+    }
+    const chosen = [];
+    kinds.forEach((kind, k) => {
+      const want = 140 + ((c.path.length - 180) * (k + 0.5)) / kinds.length;
+      let best = null;
+      for (const sv of ok) {
+        if (chosen.some((q) => Math.abs(q - sv) < SQUEEZE_LENGTH + 60)) continue;
+        if (best === null || Math.abs(sv - want) < Math.abs(best - want)) best = sv;
+      }
+      if (best === null) return;
+      chosen.push(best);
+      const p = c.path.pointAt(best);
+      const t = c.path.tangentAt(best);
+      const [lo, hi] = SQUEEZE_WIDTH[kind];
+      const gapW = lo + rand() * (hi - lo);
+      const thick = 22 + rand() * 12;
+      const alongX = Math.abs(t.x) > Math.abs(t.z);
       for (const sgn of [-1, 1]) {
-        towers.push({
-          x: r.pos.x + (side.x / l) * off * sgn,
-          z: r.pos.z + (side.z / l) * off * sgn,
-          w: GATE_TOWER_SIZE, d: GATE_TOWER_SIZE, h: GATE_TOWER_HEIGHT,
-          rot: 0, y0: 0, gateTower: true,
+        const off = sgn * (gapW / 2 + thick / 2);
+        out.push({
+          x: alongX ? p.x : p.x + off,
+          z: alongX ? p.z + off : p.z,
+          w: alongX ? SQUEEZE_LENGTH : thick,
+          d: alongX ? thick : SQUEEZE_LENGTH,
+          h: 195 + rand() * 25, rot: 0, y0: 0,
+          gateTower: true, squeeze: kind, gapW, course: c.id,
         });
       }
     });
   }
-  // Courses share one city: drop a tower that would stand in another course.
-  return towers.filter((t) => courses.every((c) => {
+  // Never let a squeeze wall stand in another course's route.
+  return out.filter((b) => courses.every((c) => {
+    if (c.id === b.course) return true;
     for (let sv = 0; sv < c.path.length; sv += 4) {
       const p = c.path.pointAt(sv);
-      if (footprintDistance(t, p.x, p.z) < 9 && p.y < t.h) return false;
+      if (footprintDistance(b, p.x, p.z) < c.clear) return false;
     }
     return true;
   }));
@@ -331,7 +361,7 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
     placed.push(b);
     placedHash.add(b, b.x, b.z, Math.hypot(b.w, b.d) / 2 + gap);
   };
-  gateTowers(courses).forEach((t) => add(t, 6));
+  buildSqueezes(courses, rand).forEach((t) => { const { course, gapW, ...b } = t; add(b, 6); });
 
   // Heights: lots of towers too tall to fly over (the ceiling is 80% of 220 m),
   // the rest anything from low blocks to mid-rise.
@@ -341,7 +371,7 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
     return 80 + rand() * 95;                 // mid-rise (short ones come later)
   };
 
-  const ATTEMPTS = 90000;
+  const ATTEMPTS = 270000;
   for (let n = 0; n < ATTEMPTS; n++) {
     // Size: mostly medium, some slim towers, some big slabs.
     const r = rand();
@@ -410,7 +440,7 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
   // Short buildings (15-65 m) fill the space left between the others. They sit
   // below normal flying height, so they can be closer together.
   function addShortBuildings() {
-    for (let n = 0; n < 80000; n++) {
+    for (let n = 0; n < 240000; n++) {
       const w = 10 + rand() * 24;
       const d = 10 + rand() * 24;
       const b = { x: (rand() * 2 - 1) * EDGE, z: (rand() * 2 - 1) * EDGE, w, d, rot: 0, y0: 0, h: 12 + rand() * 50 };
@@ -528,8 +558,8 @@ export function buildCity(courses, { plug = false, log = () => {} } = {}) {
           walk(off, -EDGE, 0, 1, alt);
           walk(off, EDGE, 0, -1, alt);
         }
-        for (let ox = -1350 + round * 37; ox <= 1350; ox += 100) {
-          for (let oz = -1350 + round * 53; oz <= 1350; oz += 100) {
+        for (let ox = -EDGE + 35 + round * 37; ox <= EDGE; ox += 100) {
+          for (let oz = -EDGE + 35 + round * 53; oz <= EDGE; oz += 100) {
             for (let a = 0; a < 24; a++) {
               const ang = (a / 24) * Math.PI * 2 + round * 0.13;
               const dx = Math.sin(ang);
