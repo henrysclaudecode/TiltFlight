@@ -394,3 +394,35 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
 .over-board .gap { text-align: right; }
 .over-board .gap.ahead { color: #4ade80; }
 .over-board .gap.behind { color: #ff6b6b; }
+
+/* v4: race ------------------------------------------------------------ */
+.race-only { display: none; }
+#hud.race .race-only { display: block; }
+.hud-place {
+  position: absolute;
+  top: calc(2.5vh + clamp(80px, 8.5vw, 120px));
+  right: 2.5vw;
+  background: var(--panel);
+  padding: 0.8vh 1.6vw 1vh;
+  border-radius: 14px;
+  text-align: center;
+  white-space: nowrap;
+  min-width: 8vw;
+}
+#hud-place { display: block; font-size: clamp(34px, 4.4vw, 68px); font-weight: 800; line-height: 1.05; color: #fff; }
+.hud-place.bump { animation: ring-pulse 0.45s ease-out; }
+.best-sub { color: var(--muted); font-size: clamp(12px, 1.1vw, 16px); font-variant-numeric: tabular-nums; min-height: 1.2em; }
+.best-caption { color: var(--muted); font-size: clamp(12px, 1.1vw, 16px); text-transform: uppercase; letter-spacing: 0.12em; margin-top: 0.4vh; }
+.best-caption:empty { display: none; }
+.medal { display: inline-block; padding: 0 0.35em; border-radius: 0.4em; font-weight: 800; }
+.medal.gold { background: #f5b81c; color: #3a2a00; }
+.medal.silver { background: #c9d1db; color: #22272e; }
+.medal.bronze { background: #d08a4e; color: #2b1606; }
+.medal.plain { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.course-best .medal { font-size: 0.85em; margin-right: 0.3em; }
+.over-board li.rival { color: var(--text, #fff); }
+.over-board .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 50%; margin-right: 0.45em; vertical-align: -0.05em; }
+.records li.race-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 0.8em; align-items: center; }
+.records li.race-row .skill { color: var(--muted); }
+.over-board.race li { grid-template-columns: 2em 1fr auto; }
+.over-board .who { white-space: nowrap; }

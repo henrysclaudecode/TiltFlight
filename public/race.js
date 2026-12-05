@@ -1,0 +1,602 @@
+// Shared flight physics and Race mode: computer rivals and plane-to-plane bumps.
+// No Three.js in here, so races can be simulated from Node (tools/sim-race.mjs).
+import { RING_HIT_RADIUS, GATE_HIT_RADIUS, buildingDistance, seededRandom } from './world.js';
+
+// ---------------------------------------------------------------------------
+// Flight tuning (from the PRD; the player and the rivals use the same plane)
+// ---------------------------------------------------------------------------
+export const CRUISE_SPEED = 50;          // m/s
+export const BOOST_SPEED = 85;           // m/s
+export const BOOST_DURATION = 8;         // s of boost from a full meter
+export const BOOST_REFILL = 5;           // s to refill from empty
+export const BOOST_UNLOCK = 0.3;         // after running dry, usable again at 30%
+export const MAX_BANK = 60;              // degrees
+export const MAX_PITCH = 45;             // degrees
+export const MAX_TURN_RATE = 45;         // degrees/s at full bank
+export const ATTITUDE_RESPONSE = 2.4;    // how quickly the plane follows the controls (1/s)
+export const ROLL_IN_RESPONSE = 2.4;     // rolling into a bank (1/s): smooth
+export const ROLL_OUT_RESPONSE = 5.0;    // rolling out of a bank (1/s): about twice as fast
+export const LEVEL_ASSIST_RESPONSE = 6.0;// how firmly the wings snap level (1/s)
+export const PLANE_RADIUS = 3.2;         // collision radius against buildings, m
+
+// Race rules
+export const RESPAWN_WAIT = 3;           // s countdown after a crash or rewind (same as rewinding)
+export const CRASH_SHOW = 1.2;           // s the crash is shown before the respawn
+export const PROTECT_TIME = 2;           // s see-through after the countdown: no bumps
+const BUMP_DIST = 8;                     // planes closer than this (centre to centre) bump
+const PUSH_DECAY = 3;                    // how fast a shove dies away (1/s)
+
+const DEG = Math.PI / 180;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+export function wrapAngle(a) {
+  while (a > Math.PI) a -= 2 * Math.PI;
+  while (a < -Math.PI) a += 2 * Math.PI;
+  return a;
+}
+
+// ---------------------------------------------------------------------------
+// Physics shared by every plane. p: { pos, vel, push, yaw, pitch, roll, speed,
+// boost, boostLocked, boosting }. c: { roll, pitch (targets, radians), assisted, boost }.
+// ---------------------------------------------------------------------------
+export function stepPlane(p, c, dt, ceiling) {
+  let pitchTarget = c.pitch;
+  const atCeiling = p.pos.y >= ceiling - 0.5;
+  if (atCeiling && pitchTarget > 0) pitchTarget = 0;
+
+  const k = 1 - Math.exp(-ATTITUDE_RESPONSE * dt);
+  const unwinding = Math.abs(c.roll) < Math.abs(p.roll) || Math.sign(c.roll) !== Math.sign(p.roll);
+  const rollRate = c.assisted ? LEVEL_ASSIST_RESPONSE : (unwinding ? ROLL_OUT_RESPONSE : ROLL_IN_RESPONSE);
+  p.roll += (c.roll - p.roll) * (1 - Math.exp(-rollRate * dt));
+  p.pitch += (pitchTarget - p.pitch) * (atCeiling && p.pitch > 0 ? Math.max(k, 0.25) : k);
+
+  // Bank turns the plane.
+  p.yaw = wrapAngle(p.yaw - (p.roll / (MAX_BANK * DEG)) * MAX_TURN_RATE * DEG * dt);
+
+  // Boost meter.
+  const wantsBoost = c.boost && !p.boostLocked && p.boost > 0;
+  p.boosting = wantsBoost;
+  if (wantsBoost) {
+    p.boost = Math.max(0, p.boost - dt / BOOST_DURATION);
+    if (p.boost === 0) p.boostLocked = true;
+  } else {
+    p.boost = Math.min(1, p.boost + dt / BOOST_REFILL);
+    if (p.boostLocked && p.boost >= BOOST_UNLOCK) p.boostLocked = false;
+  }
+  const targetSpeed = wantsBoost ? BOOST_SPEED : CRUISE_SPEED;
+  p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-(wantsBoost ? 2.5 : 1.2) * dt));
+
+  // Move: forward at speed, plus whatever shove a bump gave.
+  const cp = Math.cos(p.pitch);
+  p.vel.x = -Math.sin(p.yaw) * cp * p.speed + p.push.x;
+  p.vel.y = Math.sin(p.pitch) * p.speed + p.push.y;
+  p.vel.z = -Math.cos(p.yaw) * cp * p.speed + p.push.z;
+  p.pos.x += p.vel.x * dt;
+  p.pos.y += p.vel.y * dt;
+  p.pos.z += p.vel.z * dt;
+  const decay = Math.exp(-PUSH_DECAY * dt);
+  p.push.x *= decay; p.push.y *= decay; p.push.z *= decay;
+  if (p.pos.y > ceiling) p.pos.y = ceiling;
+}
+
+// Buildings bucketed in 50 m cells, so a crash check only looks at neighbours.
+export function makeHitTest(buildings, radius = PLANE_RADIUS) {
+  const CELL = 50;
+  const grid = new Map();
+  buildings.forEach((b) => {
+    const r = Math.hypot(b.w, b.d) / 2 + radius;
+    for (let i = Math.floor((b.x - r) / CELL); i <= Math.floor((b.x + r) / CELL); i++) {
+      for (let j = Math.floor((b.z - r) / CELL); j <= Math.floor((b.z + r) / CELL); j++) {
+        const key = `${i},${j}`;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(b);
+      }
+    }
+  });
+  return (p) => {
+    if (p.y < 1.6) return true; // the ground
+    const list = grid.get(`${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`);
+    if (!list) return false;
+    for (const b of list) {
+      if (p.y - radius > b.h) continue;
+      if (buildingDistance(b, p) < radius) return true;
+    }
+    return false;
+  };
+}
+
+// Ring passing: crossing the ring's plane forwards. Returns 'pass', 'miss' or null.
+export function ringCross(r, a, b) {
+  const n = r.normal;
+  const d0 = (a.x - r.pos.x) * n.x + (a.y - r.pos.y) * n.y + (a.z - r.pos.z) * n.z;
+  const d1 = (b.x - r.pos.x) * n.x + (b.y - r.pos.y) * n.y + (b.z - r.pos.z) * n.z;
+  if (!(d0 < 0 && d1 >= 0)) return null;
+  const f = d0 / (d0 - d1);
+  const dist = Math.hypot(a.x + (b.x - a.x) * f - r.pos.x, a.y + (b.y - a.y) * f - r.pos.y, a.z + (b.z - a.z) * f - r.pos.z);
+  if (dist <= (r.gate ? GATE_HIT_RADIUS : RING_HIT_RADIUS)) return 'pass';
+  return dist < 40 ? 'miss' : null;
+}
+
+// ---------------------------------------------------------------------------
+// Course data the rivals read: how much room there is either side of the route
+// (sampled every 4 m), the route's heading, and how far along each ring is.
+// ---------------------------------------------------------------------------
+const STEP = 4;
+export function prepareCourse(course, hits) {
+  if (course.race) return course.race;
+  const L = course.path.length;
+  const n = Math.ceil(L / STEP);
+  const plus = new Float32Array(n);   // room on the +normal side (metres the plane's centre can move)
+  const minus = new Float32Array(n);
+  const yaw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = i * STEP;
+    const p = course.path.pointAt(s);
+    const t = course.path.tangentAt(s);
+    const f = Math.hypot(t.x, t.z) || 1;
+    const nx = -t.z / f;
+    const nz = t.x / f;
+    const reach = (sg) => {
+      for (let d = 0; d <= 34; d += 1) if (hits({ x: p.x + nx * d * sg, y: p.y, z: p.z + nz * d * sg })) return d;
+      return 34;
+    };
+    plus[i] = reach(1);
+    minus[i] = reach(-1);
+    yaw[i] = Math.atan2(-t.x, -t.z);
+  }
+  const ringU = course.rings.map((r) => (r.gate ? L + r.s : r.s));
+  course.race = { L, n, plus, minus, yaw, ringU };
+  return course.race;
+}
+
+const idx = (cr, u) => ((Math.round(u / STEP) % cr.n) + cr.n) % cr.n;
+const yawAt = (cr, u) => cr.yaw[idx(cr, u)];
+function frameAt(course, u) {
+  const p = course.path.pointAt(u);
+  const t = course.path.tangentAt(u);
+  const f = Math.hypot(t.x, t.z) || 1;
+  return { p, nx: -t.z / f, nz: t.x / f };
+}
+// Least room on each side between u and u + dist.
+function roomAhead(cr, u, dist) {
+  let plus = Infinity;
+  let minus = Infinity;
+  for (let d = 0; d <= dist; d += STEP) {
+    const i = idx(cr, u + d);
+    plus = Math.min(plus, cr.plus[i]);
+    minus = Math.min(minus, cr.minus[i]);
+  }
+  return { plus, minus };
+}
+// Biggest heading change from u within dist (radians).
+function turnWithin(cr, u, dist) {
+  const y0 = yawAt(cr, u);
+  let m = 0;
+  for (let d = 8; d <= dist; d += 8) m = Math.max(m, Math.abs(wrapAngle(yawAt(cr, u + d) - y0)));
+  return m;
+}
+// Which way the next turn goes: +1 toward +normal, -1 toward -normal, 0 none.
+function nextTurnSide(cr, u, dist) {
+  const y0 = yawAt(cr, u);
+  for (let d = 8; d <= dist; d += 8) {
+    const dy = wrapAngle(yawAt(cr, u + d) - y0);
+    // yaw increasing = turning left (counter-clockwise seen from above); normal (-t.z, t.x) points right of travel
+    if (Math.abs(dy) > 0.25) return dy > 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+// Where along the route a plane is (u keeps counting past the end, so it ranks
+// the race), and how far it is from the centre line (lat, along the normal).
+function track(course, cr, e, prevRingU, nextRingU) {
+  const pos = e.p.pos;
+  let best = e.u;
+  let bestD = Infinity;
+  const scan = (from, to, step) => {
+    for (let u = from; u <= to; u += step) {
+      const q = course.path.pointAt(u);
+      const d = (q.x - pos.x) ** 2 + (q.z - pos.z) ** 2 + ((q.y - pos.y) * 0.5) ** 2;
+      if (d < bestD) { bestD = d; best = u; }
+    }
+  };
+  scan(e.u - 16, e.u + 64, 2);
+  if (bestD > 45 * 45 && nextRingU > prevRingU) scan(prevRingU - 20, nextRingU + 20, 4); // lost: search between the rings
+  e.u = best;
+  const f = frameAt(course, best);
+  e.lat = (pos.x - f.p.x) * f.nx + (pos.z - f.p.z) * f.nz;
+}
+
+// ---------------------------------------------------------------------------
+// Rivals: three personalities, three skills
+// ---------------------------------------------------------------------------
+export const RIVALS = [
+  // line: -1 hugs the inside of turns, +1 swings wide. ram: how keen on bumping.
+  { id: 'red', name: 'Red', body: 0xe5483f, wing: 0x2a2f3a, line: -0.75, vert: -3, ram: 1.35, boost: 'eager', slip: 1.2 },
+  { id: 'green', name: 'Green', body: 0x2fb565, wing: 0xf2f2ee, line: 0.55, vert: 4, ram: 0.6, boost: 'saver', slip: 0.8 },
+  { id: 'purple', name: 'Purple', body: 0x9b5cf0, wing: 0xffcf3a, line: 0, vert: 0, ram: 1.0, boost: 'late', slip: 1.0 },
+];
+
+export const RIVAL_SKILLS = {
+  // reaction: s between decisions. mistakeEvery: s between slips (on average).
+  // lineUse: how much of the room it uses for its line. brake: s of straight it
+  // needs ahead before boosting. margin: m it keeps from walls. ram: base keenness.
+  rookie: { label: 'Rookie', reaction: 0.2, mistakeEvery: 14, lineUse: 0.35, brake: 3.4, margin: 5, ram: 0.05, boostMin: 0.95 },
+  pro: { label: 'Pro', reaction: 0.11, mistakeEvery: 28, lineUse: 0.7, brake: 2.6, margin: 3.6, ram: 0.55, boostMin: 0.5 },
+  ace: { label: 'Ace', reaction: 0.05, mistakeEvery: 60, lineUse: 0.9, brake: 2.15, margin: 2.8, ram: 0.95, boostMin: 0.25 },
+};
+export const SKILL_ORDER = ['rookie', 'pro', 'ace'];
+
+const GRID = [{ u: 0, lat: -7 }, { u: 0, lat: 7 }, { u: -22, lat: -7 }, { u: -22, lat: 7 }];
+
+function newPlane() {
+  return {
+    pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, push: { x: 0, y: 0, z: 0 },
+    yaw: 0, pitch: 0, roll: 0, speed: CRUISE_SPEED, boost: 1, boostLocked: false, boosting: false,
+  };
+}
+
+function placeAt(p, course, u, lat) {
+  const f = frameAt(course, u);
+  const t = course.path.tangentAt(u);
+  p.pos.x = f.p.x + f.nx * lat;
+  p.pos.y = f.p.y;
+  p.pos.z = f.p.z + f.nz * lat;
+  p.yaw = Math.atan2(-t.x, -t.z);
+  p.pitch = 0;
+  p.roll = 0;
+  p.speed = CRUISE_SPEED;
+  p.push.x = p.push.y = p.push.z = 0;
+  p.vel.x = p.vel.y = p.vel.z = 0;
+}
+
+// Grid spot (on the route) for a plane: { x, y, z, yaw }.
+export function gridSpot(course, slot) {
+  const p = newPlane();
+  placeAt(p, course, GRID[slot].u, GRID[slot].lat);
+  return { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw };
+}
+
+// player: the player's plane state (same shape as newPlane), or null.
+export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), playerSlot = 0, player = null }) {
+  const cr = prepareCourse(course, hits);
+  const rand = seededRandom(seed | 0);
+  const skill = RIVAL_SKILLS[skillId] || RIVAL_SKILLS.pro;
+  const slots = [0, 1, 2, 3].filter((s) => s !== playerSlot);
+  const bots = RIVALS.map((ps, k) => {
+    const p = newPlane();
+    const slot = slots[k];
+    placeAt(p, course, GRID[slot].u, GRID[slot].lat);
+    const r = seededRandom((seed | 0) + 1013 * (k + 1));
+    return {
+      isPlayer: false, ps, sk: skill, p, rand: r, slot,
+      u: GRID[slot].u, lat: GRID[slot].lat, ri: 0, status: 'race', timer: 0, protUntil: 0,
+      finish: null, crashes: 0, rewinds: 0, bumps: 0,
+      thinkIn: 0, ctl: { roll: 0, pitch: 0, assisted: false, boost: false },
+      pick: ps.line, pickV: ps.vert, nextPick: 120 + r() * 100, lastTurn: 1,
+      latCur: GRID[slot].lat, vertCur: 0, mistake: null, ram: null, ramCool: 3 + r() * 4,
+    };
+  });
+  const you = {
+    isPlayer: true, p: player || newPlane(), slot: playerSlot, u: GRID[playerSlot].u, lat: GRID[playerSlot].lat,
+    ri: 0, active: !!player, status: 'race', protUntil: 0, finish: null,
+  };
+  return { course, cr, skill, skillId, hits, ceiling, rand, t: 0, bots, you, events: [], lastBump: new Map() };
+}
+
+function rewindSpot(race, e) {
+  if (e.ri === 0) return { u: GRID[e.slot].u, lat: GRID[e.slot].lat };
+  return { u: race.cr.ringU[e.ri - 1], lat: 0 };
+}
+
+// Put a plane back at its last ring (or grid spot), waiting out the countdown.
+function respawnBot(race, bot) {
+  const s = rewindSpot(race, bot);
+  const boost = bot.p.boost;
+  const locked = bot.p.boostLocked;
+  placeAt(bot.p, race.course, s.u, s.lat);
+  if (bot.ri > 0) {
+    const r = race.course.rings[bot.ri - 1];
+    bot.p.pos.x = r.pos.x; bot.p.pos.y = r.pos.y; bot.p.pos.z = r.pos.z;
+  }
+  bot.p.boost = boost;
+  bot.p.boostLocked = locked;
+  bot.u = s.u;
+  bot.lat = s.lat;
+  bot.latCur = s.lat;
+  bot.vertCur = 0;
+  bot.ram = null;
+  bot.mistake = null;
+  // Start already banked for the route's curve (a ring can sit in a corner).
+  const cr = race.cr;
+  const yawRate = (wrapAngle(yawAt(cr, s.u + 8) - yawAt(cr, s.u - 8)) / 16) * CRUISE_SPEED;
+  bot.p.roll = clamp((-yawRate / (MAX_TURN_RATE * DEG)) * MAX_BANK * DEG, -MAX_BANK * DEG, MAX_BANK * DEG);
+  bot.ctl = { roll: bot.p.roll, pitch: 0, assisted: false, boost: false };
+  bot.status = 'wait';
+  bot.timer = RESPAWN_WAIT;
+}
+
+function botCrash(race, bot) {
+  bot.crashes++;
+  bot.careful = bot.ri; // takes it easy until the next ring
+  bot.status = 'crashed';
+  bot.timer = CRASH_SHOW;
+  race.events.push({ type: 'crash', bot, pos: { ...bot.p.pos }, vel: { ...bot.p.vel } });
+}
+
+// ---------------------------------------------------------------------------
+// A rival's brain: runs every `reaction` seconds and sets its controls.
+// ---------------------------------------------------------------------------
+function think(race, bot, dtThink) {
+  const { course, cr, t } = race;
+  const sk = bot.sk;
+  const ps = bot.ps;
+  const p = bot.p;
+  const spd = p.speed;
+  const rand = bot.rand;
+
+  // Slips: every so often a rival turns in late, drifts off line or boosts into a turn.
+  if (bot.mistake && t > bot.mistake.until) bot.mistake = null;
+  if (!bot.mistake && rand() < dtThink / (sk.mistakeEvery / ps.slip)) {
+    const kinds = ['late', 'drift', 'boost'];
+    const kind = kinds[Math.floor(rand() * kinds.length)];
+    bot.mistake = { kind, until: t + 0.7 + rand() * 0.9, side: rand() < 0.5 ? -1 : 1 };
+  }
+
+  // Its own line: re-picked every 120-240 m around its personality.
+  if (bot.u > bot.nextPick) {
+    bot.pick = clamp(ps.line + (rand() * 2 - 1) * 0.6, -1, 1);
+    bot.pickV = ps.vert + (rand() * 2 - 1) * 4;
+    bot.nextPick = bot.u + 120 + rand() * 120;
+  }
+
+  // Plan with the room over the next ~1.6 s of flying (squeezes included).
+  const span = Math.max(40, spd * 1.6);
+  const side = nextTurnSide(cr, bot.u, 220) || bot.lastTurn;
+  bot.lastTurn = side;
+  const room = roomAhead(cr, bot.u, span);
+  const careful = bot.careful === bot.ri;
+  const margin = sk.margin + (careful ? 2 : 0);
+  const maxPlus = Math.max(0, room.plus - margin);
+  const maxMinus = Math.max(0, room.minus - margin);
+  const clampLat = (v) => clamp(v, -maxMinus, maxPlus);
+
+  // pick < 0 = inside of the coming turn
+  const wantSide = -bot.pick * side;
+  let lat = wantSide * sk.lineUse * (careful ? 0.3 : 1) * (wantSide > 0 ? maxPlus : maxMinus);
+  let vert = bot.pickV;
+
+  // Other planes: overtake round the open side, or line up a ram.
+  const others = [race.you, ...race.bots].filter((o) => o !== bot && o.status === 'race' && (o.isPlayer ? o.active : true) && o.finish == null);
+  if (bot.ram && (t > bot.ram.until || bot.ram.target.status !== 'race')) { bot.ram = null; bot.ramCool = 3 + rand() * 4; }
+  bot.ramCool -= dtThink;
+  let overtaking = false;
+  for (const o of others) {
+    const dLong = o.u - bot.u;
+    const dLat = o.lat - bot.lat;
+    if (Math.abs(dLong) > 40 || t < o.protUntil || t < bot.protUntil) continue;
+    // Ram: alongside, and a shove would pay off. Pros and Aces weigh it up.
+    if (!bot.ram && bot.ramCool <= 0 && Math.abs(dLong) < 12 && Math.abs(dLat) > 2 && Math.abs(dLat) < 20) {
+      const dir = Math.sign(dLat) || 1;                 // which way they'd be shoved
+      const oRoom = roomAhead(cr, o.u, 30);
+      const theirRoom = (dir > 0 ? oRoom.plus : oRoom.minus) - dir * o.lat; // room left on that side
+      const myRoom = (dir > 0 ? oRoom.minus : oRoom.plus) + dir * bot.lat;  // where my bounce goes
+      const ringNear = cr.ringU[o.ri] != null && cr.ringU[o.ri] - o.u < 70;
+      let gain = theirRoom < 10 ? 1.0 : (theirRoom < 16 ? 0.55 : 0.2);  // into a wall is the big prize
+      if (ringNear) gain += 0.25;
+      if (o.isPlayer) gain *= 1.3;
+      const risk = myRoom < 7 ? 1 : (myRoom < 12 ? 0.4 : 0);
+      const careful = sk.ram > 0.3 ? 1 : 0.3;            // Rookies barely think about it
+      const score = gain - risk * careful;
+      if (score > 0.35 && rand() < sk.ram * ps.ram * score * (dtThink / 0.5)) {
+        bot.ram = { target: o, until: t + 1.6 };
+      }
+    }
+    // Overtake: someone just ahead in my way.
+    if (dLong > 2 && dLong < 34 && Math.abs(dLat) < 10 && (!bot.ram || bot.ram.target !== o) && spd >= o.p.speed - 3) {
+      const a = clampLat(o.lat + 11);
+      const b = clampLat(o.lat - 11);
+      const fitA = Math.abs(a - o.lat) >= 8;
+      const fitB = Math.abs(b - o.lat) >= 8;
+      if (fitA || fitB) {
+        lat = fitA && (!fitB || Math.abs(a - bot.lat) < Math.abs(b - bot.lat)) ? a : b;
+        overtaking = true;
+      }
+    }
+  }
+  if (bot.ram) {
+    const tl = bot.ram.target.lat;
+    const mine = tl > bot.lat ? maxMinus + bot.lat : maxPlus - bot.lat; // room behind me for the bounce
+    if (careful || mine < 4) { bot.ram = null; bot.ramCool = 2; } else lat = tl;
+  }
+  if (bot.mistake && bot.mistake.kind === 'drift') lat += bot.mistake.side * 7;
+
+  // Rings: line up on the middle of the next ring well before it.
+  const ringU = cr.ringU[bot.ri];
+  if (ringU != null && ringU - bot.u < spd * 2.2 + 25 && ringU - bot.u > -10) {
+    const tight = bot.mistake && bot.mistake.kind === 'drift' ? 6 : 2;
+    lat = clamp(lat, -tight, tight);
+    vert = clamp(vert, -tight, tight);
+  }
+  lat = clampLat(lat);
+  vert = clamp(vert, -6, 6);
+  // Ease toward the chosen line.
+  bot.latCur += clamp(lat - bot.latCur, -14 * dtThink, 14 * dtThink);
+  bot.vertCur += clamp(vert - bot.vertCur, -8 * dtThink, 8 * dtThink);
+
+  // Steer: follow the route's heading, angled to close the gap to the chosen
+  // line, plus a feed-forward bank for the route's own curve.
+  const latVel = (() => { const f0 = frameAt(course, bot.u); return p.vel.x * f0.nx + p.vel.z * f0.nz; })();
+  const latErr = bot.latCur - bot.lat;
+  const wantLatVel = Math.sign(latErr) * Math.min(Math.abs(latErr) * 0.9, Math.sqrt(2 * 7 * Math.abs(latErr)), 14);
+  const theta = Math.asin(clamp((wantLatVel * 0.7 + (wantLatVel - latVel) * 0.3) / spd, -0.45, 0.45));
+  const lead = bot.u + spd * 0.3;
+  const yawPath = yawAt(cr, lead);
+  const yawDes = yawPath - theta; // toward +normal (right) = turning right = yaw going down
+  const yawErr = wrapAngle(yawDes - p.yaw);
+  const yawRate = (wrapAngle(yawAt(cr, lead + 8) - yawAt(cr, lead - 8)) / 16) * spd;
+  const ff = bot.mistake && bot.mistake.kind === 'late' ? 0.2 : 1;
+  let roll = (-yawRate / (MAX_TURN_RATE * DEG)) * MAX_BANK * DEG * ff - yawErr * 2.5;
+  // Pitch: the route's climb a little ahead (the plane takes time to pitch),
+  // plus a correction toward the chosen height.
+  const yAt = (u) => course.path.pointAt(u).y;
+  const uv = bot.u + spd * 0.45;
+  const slope = Math.atan2(yAt(uv + 10) - yAt(uv - 10), 20);
+  const ty = Math.max(14, yAt(bot.u) + bot.vertCur);
+  let pitch = clamp(slope + clamp((ty - p.pos.y) * 0.09, -0.4, 0.4), -40 * DEG, 40 * DEG);
+
+  // Feelers: a wall straight ahead beats every plan.
+  const probe = (yaw, d) => {
+    const cp = Math.cos(p.pitch);
+    return race.hits({ x: p.pos.x - Math.sin(yaw) * cp * d, y: p.pos.y + Math.sin(p.pitch) * d, z: p.pos.z - Math.cos(yaw) * cp * d });
+  };
+  const turnNow = -(p.roll / (MAX_BANK * DEG)) * MAX_TURN_RATE * DEG; // rad/s
+  const ahead = (d) => probe(p.yaw + turnNow * (d / spd) * 0.5, d);
+  if (ahead(14) || ahead(28)) {
+    const left = !probe(p.yaw + 0.45, 24);
+    const right = !probe(p.yaw - 0.45, 24);
+    if (left && !right) roll = -MAX_BANK * DEG;
+    else if (right && !left) roll = MAX_BANK * DEG;
+    else roll = yawErr > 0 ? -MAX_BANK * DEG : MAX_BANK * DEG;
+    if (probe(p.yaw, 20) && p.pos.y < 30) pitch = 30 * DEG;
+  }
+  if (p.pos.y < 9) pitch = Math.max(pitch, 20 * DEG);
+
+  // Boost: on straights it can see the end of, in its own style.
+  const horizon = Math.max(spd, 60) * sk.brake;
+  const straight = turnWithin(cr, bot.u, horizon) < 12 * DEG;
+  let boost = false;
+  if (straight) {
+    const roomy = sk.margin < 4 || Math.min(...Object.values(roomAhead(cr, bot.u, horizon))) > 9; // Rookies don't boost into squeezes
+    if (roomy) {
+      if (ps.boost === 'eager') boost = p.boosting || p.boost >= sk.boostMin * 0.6;
+      else if (ps.boost === 'saver') boost = p.boosting || p.boost >= Math.max(0.7, sk.boostMin);
+      else boost = p.boosting ? p.boost > 0.1 : (p.boost >= Math.max(0.9, sk.boostMin) || overtaking || !!bot.ram);
+    }
+  }
+  if (bot.ram && sk.ram > 0.3 && p.boost > 0.15 && spd < bot.ram.target.p.speed + 15) boost = true;
+  if (bot.mistake && bot.mistake.kind === 'boost') boost = true;
+  // Never boost at a squeeze it isn't lined up for, or while taking it easy.
+  const far = roomAhead(cr, bot.u, horizon);
+  if (bot.lat > far.plus - 3 || -bot.lat > far.minus - 3 || careful) boost = false;
+  if (sk.margin >= 5 && straight === false) boost = false;
+
+  bot.ctl.roll = clamp(roll, -MAX_BANK * DEG, MAX_BANK * DEG);
+  bot.ctl.pitch = clamp(pitch, -MAX_PITCH * DEG, MAX_PITCH * DEG);
+  bot.ctl.assisted = false;
+  bot.ctl.boost = boost;
+}
+
+// Shoves between planes that touch. The faster plane gives the bigger shove and
+// loses only a little speed; nobody crashes from the bump itself.
+function resolveBumps(race) {
+  const t = race.t;
+  const ents = [race.you, ...race.bots].filter((e) => e.status === 'race' && (e.isPlayer ? e.active : true)
+    && e.finish == null && t >= e.protUntil);
+  for (let i = 0; i < ents.length; i++) {
+    for (let j = i + 1; j < ents.length; j++) {
+      const a = ents[i];
+      const b = ents[j];
+      const dx = b.p.pos.x - a.p.pos.x;
+      const dy = b.p.pos.y - a.p.pos.y;
+      const dz = b.p.pos.z - a.p.pos.z;
+      const d = Math.hypot(dx, dy * 1.6, dz); // planes are flat: less room up and down
+      if (d >= BUMP_DIST) continue;
+      const key = a.isPlayer ? `you-${b.ps.id}` : `${a.ps.id}-${b.ps.id}`;
+      if (t - (race.lastBump.get(key) ?? -9) < 0.35) continue;
+      race.lastBump.set(key, t);
+      const h = Math.hypot(dx, dz) || 1;
+      const n = { x: dx / h, z: dz / h };
+      const closing = Math.max(0, (a.p.vel.x - b.p.vel.x) * n.x + (a.p.vel.z - b.p.vel.z) * n.z);
+      const sa = a.p.speed ** 2;
+      const sb = b.p.speed ** 2;
+      const toB = sa / (sa + sb);
+      const toA = 1 - toB;
+      const J = 9 + closing * 1.8;
+      b.p.push.x += n.x * J * 2 * toB; b.p.push.z += n.z * J * 2 * toB;
+      a.p.push.x -= n.x * J * 2 * toA; a.p.push.z -= n.z * J * 2 * toA;
+      const loss = 2 + closing * 0.35;
+      b.p.speed = Math.max(32, b.p.speed - loss * 2 * toB);
+      a.p.speed = Math.max(32, a.p.speed - loss * 2 * toA);
+      // Pull them apart so they don't stick.
+      const sep = (BUMP_DIST - d) / 2 + 0.2;
+      a.p.pos.x -= n.x * sep; a.p.pos.z -= n.z * sep;
+      b.p.pos.x += n.x * sep; b.p.pos.z += n.z * sep;
+      for (const e of [a, b]) {
+        if (!e.isPlayer) { e.bumps++; if (e.ram) { e.ram = null; e.ramCool = 3 + e.rand() * 4; } }
+      }
+      race.events.push({ type: 'bump', a, b, strength: J, closing });
+    }
+  }
+}
+
+// Advance the race by dt: rivals think, fly, pass rings, crash, respawn; bumps.
+// The player's plane is flown by the caller; call trackPlayer() after it moves.
+export function stepRace(race, dt) {
+  race.t += dt;
+  const { course, cr } = race;
+  const total = course.rings.length;
+  for (const bot of race.bots) {
+    if (bot.status === 'crashed') {
+      bot.timer -= dt;
+      if (bot.timer <= 0) respawnBot(race, bot);
+      continue;
+    }
+    if (bot.status === 'wait') {
+      bot.timer -= dt;
+      if (bot.timer <= 0) { bot.status = 'race'; bot.protUntil = race.t + PROTECT_TIME; }
+      continue;
+    }
+    bot.thinkIn -= dt;
+    if (bot.thinkIn <= 0) {
+      const dtThink = bot.sk.reaction;
+      think(race, bot, dtThink);
+      bot.thinkIn += dtThink;
+    }
+    const a = { ...bot.p.pos };
+    stepPlane(bot.p, bot.ctl, dt, race.ceiling);
+    const prevRing = bot.ri > 0 ? cr.ringU[bot.ri - 1] : -30;
+    track(course, cr, bot, prevRing, cr.ringU[Math.min(bot.ri, total - 1)]);
+    if (bot.finish != null) continue; // finished: just cruising round
+    const r = course.rings[bot.ri];
+    const res = ringCross(r, a, bot.p.pos);
+    if (res === 'pass') {
+      bot.ri++;
+      bot.careful = null;
+      if (r.gate) { bot.finish = race.t; race.events.push({ type: 'finish', bot }); continue; }
+    } else if (res === 'miss' || bot.u > cr.ringU[bot.ri] + 30) {
+      bot.rewinds++;
+      respawnBot(race, bot); // missed a ring: rewinding beats turning round
+      race.events.push({ type: 'rewind', bot });
+      continue;
+    }
+    if (race.hits(bot.p.pos)) botCrash(race, bot);
+  }
+  resolveBumps(race);
+}
+
+export function trackPlayer(race, ringIndex) {
+  const { course, cr, you } = race;
+  you.ri = ringIndex;
+  const prevRing = ringIndex > 0 ? cr.ringU[ringIndex - 1] : -30;
+  track(course, cr, you, prevRing, cr.ringU[Math.min(ringIndex, course.rings.length - 1)]);
+  if (ringIndex > 0) you.u = Math.max(you.u, prevRing - 5);
+}
+
+// The player went back to a ring (rewind or crash): keep their progress honest.
+export function resetPlayerProgress(race, ringIndex) {
+  const s = rewindSpot(race, { ri: ringIndex, slot: race.you.slot });
+  race.you.u = s.u;
+  race.you.lat = s.lat;
+}
+
+// Everyone in race order: finishers by time, then by distance along the course.
+export function standings(race) {
+  return [race.you, ...race.bots].slice().sort((a, b) => {
+    if (a.finish != null || b.finish != null) {
+      if (a.finish == null) return 1;
+      if (b.finish == null) return -1;
+      return a.finish - b.finish;
+    }
+    return b.u - a.u;
+  });
+}

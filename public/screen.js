@@ -4,27 +4,19 @@ import * as THREE from 'three';
 import {
   buildCourses, cityFromRows, buildingDistance, seededRandom, RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS,
 } from './world.js';
+import {
+  CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
+  stepPlane, makeHitTest, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
+} from './race.js';
 
 // ---------------------------------------------------------------------------
 // Tuning (from the PRD; adjust after playtesting)
 // ---------------------------------------------------------------------------
-const CRUISE_SPEED = 50;          // m/s
-const BOOST_SPEED = 85;           // m/s
-const BOOST_DURATION = 8;         // s of boost from a full meter
-const BOOST_REFILL = 5;           // s to refill from empty
-const BOOST_UNLOCK = 0.3;         // after running dry, usable again at 30%
-const MAX_BANK = 60;              // degrees
-const MAX_PITCH = 45;             // degrees
-const MAX_TURN_RATE = 45;         // degrees/s at full bank
 const TILT_GAIN = 1.5;            // pitch: phone degrees -> plane degrees
 const DEADZONE = 3;               // phone degrees ignored around level
-const ATTITUDE_RESPONSE = 2.4;    // how quickly the plane follows the phone (1/s)
 
 // v1.1 turning
-const ROLL_IN_RESPONSE = 2.4;     // rolling into a bank (1/s): smooth
-const ROLL_OUT_RESPONSE = 5.0;    // rolling out of a bank (1/s): about twice as fast
 const LEVEL_ASSIST_ZONE = 8;      // phone within 8 degrees of centered = wings level
-const LEVEL_ASSIST_RESPONSE = 6.0;// how firmly the wings snap level (1/s)
 // Phone rotation (degrees past the dead zone) that gives a full 60 degree bank.
 const SENSITIVITY = {
   low: { label: 'Low', fullTurn: 85 },
@@ -34,20 +26,24 @@ const SENSITIVITY = {
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
 const BOUNDARY = 2470;            // past this the plane is steered back
-const PLANE_RADIUS = 3.2;         // collision radius, m
 const SPAWN = { x: 0, y: 95, z: 2560, yaw: 0 };
 const RECORDS_KEY = 'tiltflight.records.v5';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
+const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
+// Saved-data version per course: Alley Run and Tower Gates changed in v4.
+const COURSE_VER = { downtown: 5, alley: 6, towers: 6 };
 
 // The city and courses changed: clear times and ghosts saved by older versions.
 try {
   Object.keys(localStorage)
-    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+|ghost\.[a-z]+)\.v[1-4]$/.test(k))
+    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+|ghost\.[a-z]+)\.v[1-4]$/.test(k)
+      || /^tiltflight\.(trial|ghost)\.(alley|towers)\.v5$/.test(k))
     .forEach((k) => localStorage.removeItem(k));
 } catch (_) { /* storage blocked */ }
 
 const DEG = Math.PI / 180;
+const ordinal = (n) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const $ = (id) => document.getElementById(id);
 
@@ -169,10 +165,10 @@ const rand99 = seededRandom(99);
 const ORANGE = 0xff7a1a;
 const BLUE = 0x2f6fe0;
 
-function buildPlane() {
+function buildPlane(bodyColor = ORANGE, wingColor = BLUE) {
   const group = new THREE.Group();
-  const orange = new THREE.MeshLambertMaterial({ color: ORANGE });
-  const blue = new THREE.MeshLambertMaterial({ color: BLUE });
+  const orange = new THREE.MeshLambertMaterial({ color: bodyColor });
+  const blue = new THREE.MeshLambertMaterial({ color: wingColor });
   const dark = new THREE.MeshLambertMaterial({ color: 0x1d2330 });
   const add = (geo, mat, x, y, z) => {
     const mesh = new THREE.Mesh(geo, mat);
@@ -196,6 +192,27 @@ const plane = buildPlane();
 plane.rotation.order = 'YXZ';
 scene.add(plane);
 
+// See-through: a respawned plane can't bump or be bumped for a moment.
+function setSeeThrough(group, on) {
+  if (group.userData.seeThrough === on) return;
+  group.userData.seeThrough = on;
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material.transparent = on;
+    o.material.opacity = on ? 0.38 : 1;
+    o.material.depthWrite = !on;
+  });
+}
+
+// Race rivals: same plane, their own colours.
+const rivalPlanes = RIVALS.map((r) => {
+  const g = buildPlane(r.body, r.wing);
+  g.rotation.order = 'YXZ';
+  g.visible = false;
+  scene.add(g);
+  return g;
+});
+
 // ---------------------------------------------------------------------------
 // Crash debris
 // ---------------------------------------------------------------------------
@@ -203,9 +220,14 @@ const debris = [];
 const debrisGeo = new THREE.BoxGeometry(1, 1, 1);
 const debrisMats = [ORANGE, BLUE, 0x1d2330, 0xffc04d].map((c) => new THREE.MeshLambertMaterial({ color: c }));
 
-function explode(position, velocity) {
+const debrisMatCache = new Map();
+function explode(position, velocity, colors = null, flash = true) {
+  const mats = colors ? colors.map((c) => {
+    if (!debrisMatCache.has(c)) debrisMatCache.set(c, new THREE.MeshLambertMaterial({ color: c }));
+    return debrisMatCache.get(c);
+  }) : debrisMats;
   for (let i = 0; i < 34; i++) {
-    const mesh = new THREE.Mesh(debrisGeo, debrisMats[i % debrisMats.length]);
+    const mesh = new THREE.Mesh(debrisGeo, mats[i % mats.length]);
     const s = 0.4 + Math.random() * 1.1;
     mesh.scale.set(s, s, s);
     mesh.position.copy(position);
@@ -214,6 +236,7 @@ function explode(position, velocity) {
     debris.push({ mesh, v, spin: new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(8), life: 2.4 });
     scene.add(mesh);
   }
+  if (!flash) return;
   const fl = $('flash');
   fl.style.transition = 'none';
   fl.style.opacity = '0.85';
@@ -254,6 +277,7 @@ function clearDebris() {
 const flight = {
   pos: new THREE.Vector3(),
   vel: new THREE.Vector3(),
+  push: new THREE.Vector3(),   // shove from a bump (race)
   yaw: 0, pitch: 0, roll: 0, // radians; roll > 0 = right bank
   speed: CRUISE_SPEED,
   boost: 1,
@@ -276,6 +300,8 @@ function resetFlight(spawn = SPAWN) {
   flight.boostLocked = false;
   flight.boosting = false;
   flight.time = 0;
+  flight.push.set(0, 0, 0);
+  flight.vel.set(0, 0, 0);
   input.roll = input.pitch = 0;
   input.boost = false;
   plane.visible = true;
@@ -289,39 +315,13 @@ function applyDeadzone(v) {
   return v - Math.sign(v) * DEADZONE;
 }
 
-function wrapAngle(a) {
-  while (a > Math.PI) a -= 2 * Math.PI;
-  while (a < -Math.PI) a += 2 * Math.PI;
-  return a;
-}
-
 function forwardVector(yaw, pitch, out = new THREE.Vector3()) {
   return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 }
 
-// Buildings bucketed in 50 m cells, so a crash check only looks at neighbours.
-const HIT_CELL = 50;
-const hitGrid = new Map();
-buildings.forEach((b) => {
-  const r = Math.hypot(b.w, b.d) / 2 + PLANE_RADIUS;
-  for (let i = Math.floor((b.x - r) / HIT_CELL); i <= Math.floor((b.x + r) / HIT_CELL); i++) {
-    for (let j = Math.floor((b.z - r) / HIT_CELL); j <= Math.floor((b.z + r) / HIT_CELL); j++) {
-      const k = `${i},${j}`;
-      if (!hitGrid.has(k)) hitGrid.set(k, []);
-      hitGrid.get(k).push(b);
-    }
-  }
-});
-
-function hitsBuilding(p) {
-  const list = hitGrid.get(`${Math.floor(p.x / HIT_CELL)},${Math.floor(p.z / HIT_CELL)}`);
-  if (!list) return false;
-  for (const b of list) {
-    if (p.y - PLANE_RADIUS > b.h) continue;
-    if (buildingDistance(b, p) < PLANE_RADIUS) return true;
-  }
-  return false;
-}
+// Crash test against the city (shared with the rivals).
+const hits = makeHitTest(buildings);
+courses.forEach((c) => prepareCourse(c, hits)); // room either side of each route, for the rivals
 
 // Smooth response curve: fine control near centre, a soft approach to full
 // bank (no hard wall), so every degree of phone rotation still matters.
@@ -336,7 +336,7 @@ function stepFlight(dt) {
   const levelAssist = Math.abs(input.roll) < LEVEL_ASSIST_ZONE;
   let rollTarget = levelAssist ? 0 : turnCurve(applyDeadzone(input.roll) / fullTurn) * MAX_BANK * DEG;
   let rollAssisted = levelAssist;
-  let pitchTarget = clamp(applyDeadzone(input.pitch) * TILT_GAIN, -MAX_PITCH, MAX_PITCH) * DEG;
+  const pitchTarget = clamp(applyDeadzone(input.pitch) * TILT_GAIN, -MAX_PITCH, MAX_PITCH) * DEG;
   flight.notice = null;
 
   // Boundary: steer back toward the city centre.
@@ -349,49 +349,18 @@ function stepFlight(dt) {
     flight.notice = { text: 'Turning back', info: true };
   }
 
-  // Ceiling: no climbing above 80% of the tallest building.
-  const atCeiling = flight.pos.y >= CEILING - 0.5;
-  if (atCeiling && pitchTarget > 0) pitchTarget = 0;
+  // Ceiling (no climbing above 80% of the tallest building) is handled in stepPlane.
   if (flight.pos.y >= CEILING - 4) flight.notice = { text: 'Max altitude', info: false };
 
-  // Ease the attitude toward what the phone asks for.
-  const k = 1 - Math.exp(-ATTITUDE_RESPONSE * dt);
-  const unwinding = Math.abs(rollTarget) < Math.abs(flight.roll) || Math.sign(rollTarget) !== Math.sign(flight.roll);
-  const rollRate = rollAssisted ? LEVEL_ASSIST_RESPONSE : (unwinding ? ROLL_OUT_RESPONSE : ROLL_IN_RESPONSE);
-  flight.roll += (rollTarget - flight.roll) * (1 - Math.exp(-rollRate * dt));
-  flight.pitch += (pitchTarget - flight.pitch) * (atCeiling && flight.pitch > 0 ? Math.max(k, 0.25) : k);
-
-  // Bank turns the plane.
-  flight.yaw -= (flight.roll / (MAX_BANK * DEG)) * MAX_TURN_RATE * DEG * dt;
-  flight.yaw = wrapAngle(flight.yaw);
-
-  // Boost meter.
-  const wantsBoost = input.boost && !flight.boostLocked && flight.boost > 0;
-  flight.boosting = wantsBoost;
-  if (wantsBoost) {
-    flight.boost = Math.max(0, flight.boost - dt / BOOST_DURATION);
-    if (flight.boost === 0) flight.boostLocked = true;
-  } else {
-    flight.boost = Math.min(1, flight.boost + dt / BOOST_REFILL);
-    if (flight.boostLocked && flight.boost >= BOOST_UNLOCK) flight.boostLocked = false;
-  }
-  const targetSpeed = wantsBoost ? BOOST_SPEED : CRUISE_SPEED;
-  flight.speed += (targetSpeed - flight.speed) * (1 - Math.exp(-(wantsBoost ? 2.5 : 1.2) * dt));
-
-  // Move.
   prevPos.copy(flight.pos);
-  forwardVector(flight.yaw, flight.pitch, flight.vel).multiplyScalar(flight.speed);
-  flight.pos.addScaledVector(flight.vel, dt);
-  if (flight.pos.y > CEILING) flight.pos.y = CEILING;
-  if (gameMode === 'trial') checkRing(prevPos, flight.pos);
+  stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost }, dt, CEILING);
+  if (onCourse()) checkRing(prevPos, flight.pos);
   if (state !== 'flight') return; // finished through the gate
 
   flight.time += dt;
 
   // Crash checks.
-  if (flight.pos.y < 1.6 || hitsBuilding(flight.pos)) {
-    crash();
-  }
+  if (hits(flight.pos)) crash();
 }
 
 function syncPlane() {
@@ -468,7 +437,7 @@ ghostPlane.traverse((o) => { if (o.isMesh) o.material = ghostMat; });
 ghostPlane.visible = false;
 scene.add(ghostPlane);
 
-const ghostKey = (id) => `tiltflight.ghost.${id}.v5`;
+const ghostKey = (id) => `tiltflight.ghost.${id}.v${COURSE_VER[id]}`;
 let ghostOn = (() => { try { return localStorage.getItem(GHOST_SETTING_KEY) !== 'off'; } catch (_) { return true; } })();
 let ghost = null; // { t, f: [x,y,z,yaw,pitch,roll, ...] every GHOST_SAMPLE s, rings: [time at each ring] }
 let rec = null;   // the run being recorded, same shape
@@ -521,14 +490,16 @@ function updateGhost() {
   ghostPlane.userData.prop.rotation.z += 0.6;
 }
 
-let gameMode = 'free';   // 'free' | 'trial'
+let gameMode = 'free';   // 'free' | 'trial' | 'race'
 let course = null;       // the course being flown in a trial
 let ringIndex = 0;       // the ring that counts next
 let rewinds = 0;
+let race = null;         // the race in progress (race.js), or null
+const onCourse = () => gameMode === 'trial' || gameMode === 'race';
 
 function showRings() {
   ringGroups.forEach(({ group, meshes }, id) => {
-    group.visible = gameMode === 'trial' && course && course.id === id;
+    group.visible = onCourse() && course && course.id === id;
     if (!group.visible) return;
     meshes.forEach((m, i) => {
       m.visible = i >= ringIndex;
@@ -554,7 +525,7 @@ function checkRing(a, b) {
   if (rec) rec.rings.push(Math.round(flight.time * 1000) / 1000);
   if (racingGhost() && typeof ghost.rings[ringIndex - 1] === 'number') showGap(flight.time - ghost.rings[ringIndex - 1]);
   if (r.gate) {
-    finishTrial();
+    if (gameMode === 'race') finishRace(); else finishTrial();
     return;
   }
   socket.emit('vibrate', [35]);
@@ -564,7 +535,7 @@ function checkRing(a, b) {
 
 // Rewind target: the last ring passed (or the start), pointing along the course.
 function rewindPoint() {
-  if (ringIndex === 0) return course.spawn;
+  if (ringIndex === 0) return race ? gridSpot(course, race.you.slot) : course.spawn;
   const r = course.rings[ringIndex - 1];
   const t = course.path.tangentAt(r.s);
   return { x: r.pos.x, y: r.pos.y, z: r.pos.z, yaw: Math.atan2(-t.x, -t.z) };
@@ -573,7 +544,39 @@ function rewindPoint() {
 // ---------------------------------------------------------------------------
 // Records (saved in this browser)
 // ---------------------------------------------------------------------------
-const trialKey = (id) => `tiltflight.trial.${id}.v5`;
+const trialKey = (id) => `tiltflight.trial.${id}.v${COURSE_VER[id]}`;
+const raceKey = (id, skill) => `tiltflight.race.${id}.${skill}.v1`;
+
+// Race: best place and best time per course and rival skill.
+function loadRaceBest(id, skill) {
+  try {
+    const r = JSON.parse(localStorage.getItem(raceKey(id, skill)) || 'null');
+    return r && typeof r.place === 'number' && typeof r.t === 'number' ? r : null;
+  } catch (_) {
+    return null;
+  }
+}
+function saveRaceResult(id, skill, place, t) {
+  const old = loadRaceBest(id, skill);
+  const best = { place: old ? Math.min(old.place, place) : place, t: old ? Math.min(old.t, t) : t, date: new Date().toISOString() };
+  try { localStorage.setItem(raceKey(id, skill), JSON.stringify(best)); } catch (_) { /* storage blocked */ }
+  return { place: !old || place < old.place, time: !old || t < old.t };
+}
+
+function loadRivalSkill() {
+  try {
+    const v = localStorage.getItem(RIVAL_SKILL_KEY);
+    if (v && RIVAL_SKILLS[v]) return v;
+  } catch (_) { /* storage blocked */ }
+  return 'pro';
+}
+let rivalSkill = loadRivalSkill();
+function changeRivalSkill(step) {
+  const i = SKILL_ORDER.indexOf(rivalSkill);
+  rivalSkill = SKILL_ORDER[(i + step + SKILL_ORDER.length) % SKILL_ORDER.length];
+  try { localStorage.setItem(RIVAL_SKILL_KEY, rivalSkill); } catch (_) { /* storage blocked */ }
+  renderCourses();
+}
 
 function loadList(key) {
   try {
@@ -645,7 +648,7 @@ function controllerMode(s) {
     case 'menu': case 'courses': case 'records': case 'over': return 'menu';
     case 'center': return 'center';
     case 'countdown': case 'crashing': case 'rewinding': return 'wait';
-    case 'flight': return gameMode === 'trial' ? 'trial' : 'flight';
+    case 'flight': return onCourse() ? 'trial' : 'flight'; // races use the trial controls (Rewind)
     default: return null;
   }
 }
@@ -659,7 +662,8 @@ function setState(next) {
   panels.forEach((id) => $(id).classList.toggle('hidden', id !== visible));
   const hudOn = RUN_VIEW_STATES.includes(next) || (next === 'paused' && resumeAfterCenter);
   $('hud').classList.toggle('hidden', !hudOn);
-  $('hud').classList.toggle('trial', gameMode === 'trial');
+  $('hud').classList.toggle('trial', onCourse());
+  $('hud').classList.toggle('race', gameMode === 'race');
   if (next !== 'countdown' && next !== 'rewinding') $('ui-countdown').classList.add('hidden');
 
   if (next === 'menu') renderMenu();
@@ -667,14 +671,17 @@ function setState(next) {
   if (next === 'records') renderRecords();
   if (next === 'over') renderOver();
   if (next === 'center') {
-    $('center-course').textContent = gameMode === 'trial' ? `${course.name} · ${course.difficulty}` : 'Free Flight';
+    $('center-course').textContent = gameMode === 'race' ? `Race · ${course.name} · ${RIVAL_SKILLS[rivalSkill].label} rivals`
+      : (gameMode === 'trial' ? `${course.name} · ${course.difficulty}` : 'Free Flight');
     $('center-resume-note').textContent = resumeAfterCenter ? 'Your run is paused and will continue after the countdown.' : '';
   }
-  if (['menu', 'courses', 'records', 'title'].includes(next)) {
+  if (['menu', 'records', 'title'].includes(next) || (next === 'courses' && !coursesForRace)) {
     gameMode = 'free';
     course = null;
+    endRace();
     showRings();
   }
+  if (next === 'courses' && coursesForRace) { course = null; endRace(); showRings(); }
   sendMode();
 }
 
@@ -692,34 +699,65 @@ function bestTrial(id) {
   return r.length ? formatTime(r[0].t) : '—';
 }
 
+function medal(place) {
+  const cls = place === 1 ? 'gold' : place === 2 ? 'silver' : place === 3 ? 'bronze' : 'plain';
+  return `<span class="medal ${cls}">${ordinal(place)}</span>`;
+}
+
+// The crown row follows the highlighted mode: Free Flight, Time Trial or Race.
+let menuShows = 'trial';
 function renderMenu() {
   const grid = $('best-grid');
-  grid.innerHTML = '';
-  const items = [['Free Flight', bestFree()], ...courses.map((c) => [c.name, bestTrial(c.id)])];
-  items.forEach(([label, value]) => {
-    const div = document.createElement('div');
-    div.className = 'best-item';
-    div.innerHTML = `<div class="best-label">${label}</div><div class="best-value">${value}</div>`;
-    grid.appendChild(div);
-  });
+  const current = $('menu-options').children[menuIndex]?.dataset.action;
+  if (['free', 'trial', 'race'].includes(current)) menuShows = current;
+  let items;
+  let caption = '';
+  if (menuShows === 'free') {
+    items = [['Free Flight', bestFree(), 'Longest flight']];
+  } else if (menuShows === 'trial') {
+    items = courses.map((c) => [c.name, bestTrial(c.id), 'Best time']);
+  } else {
+    items = courses.map((c) => {
+      const r = loadRaceBest(c.id, rivalSkill);
+      return [c.name, r ? medal(r.place) : '—', r ? formatTime(r.t) : ''];
+    });
+    caption = `${RIVAL_SKILLS[rivalSkill].label} rivals`;
+  }
+  grid.innerHTML = items.map(([label, value, sub]) => `<div class="best-item"><div class="best-label">${label}</div>`
+    + `<div class="best-value">${value}</div><div class="best-sub">${sub}</div></div>`).join('');
+  grid.style.gridTemplateColumns = `repeat(${items.length}, auto)`;
+  $('best-caption').textContent = caption;
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
   highlight('menu-options', menuIndex);
 }
 
+// The course list is shared by Time Trial and Race.
+let coursesForRace = false;
 function renderCourses() {
+  $('courses-title').textContent = coursesForRace ? 'Race' : 'Time Trial';
+  $('courses-help').textContent = coursesForRace
+    ? 'Beat 3 rivals through every ring to the gold gate. One lap. Bumping is allowed.'
+    : 'Fly through every ring in order, then the gold gate. One lap.';
   const list = $('course-options');
   list.innerHTML = '';
   courses.forEach((c) => {
     const li = document.createElement('li');
     li.className = 'course';
+    let best = bestTrial(c.id);
+    if (coursesForRace) {
+      const r = loadRaceBest(c.id, rivalSkill);
+      best = r ? `${medal(r.place)} ${formatTime(r.t)}` : '—';
+    }
     li.innerHTML = `<span class="course-name">${c.name}</span>`
       + `<span class="difficulty ${c.difficulty.toLowerCase()}">${c.difficulty}</span>`
-      + `<span class="course-best">${bestTrial(c.id)}</span>`;
+      + `<span class="course-best">${best}</span>`;
     list.appendChild(li);
   });
   const g = document.createElement('li');
   g.className = 'setting';
-  g.innerHTML = `Ghost <span class="setting-value"><span class="arrow">&#9664;</span><span id="ghost-setting">${ghostOn ? 'On' : 'Off'}</span><span class="arrow">&#9654;</span></span>`;
+  g.innerHTML = coursesForRace
+    ? `Rival skill <span class="setting-value"><span class="arrow">&#9664;</span><span id="skill-setting">${RIVAL_SKILLS[rivalSkill].label}</span><span class="arrow">&#9654;</span></span>`
+    : `Ghost <span class="setting-value"><span class="arrow">&#9664;</span><span id="ghost-setting">${ghostOn ? 'On' : 'Off'}</span><span class="arrow">&#9654;</span></span>`;
   list.appendChild(g);
   const back = document.createElement('li');
   back.textContent = 'Back';
@@ -727,7 +765,7 @@ function renderCourses() {
   highlight('course-options', courseIndex);
 }
 
-const recordTabs = () => [{ id: 'free', name: 'Free Flight' }, ...courses.map((c) => ({ id: c.id, name: c.name }))];
+const recordTabs = () => [{ id: 'free', name: 'Free Flight' }, ...courses.map((c) => ({ id: c.id, name: c.name })), { id: 'races', name: 'Races' }];
 
 function renderRecords() {
   const tabs = recordTabs();
@@ -740,9 +778,19 @@ function renderRecords() {
     tabRow.appendChild(span);
   });
   const tab = tabs[recordsTab];
-  const records = tab.id === 'free' ? loadRecords() : loadTrial(tab.id);
   const list = $('records-list');
   list.innerHTML = '';
+  if (tab.id === 'races') {
+    const rows = [];
+    courses.forEach((c) => SKILL_ORDER.forEach((sk) => {
+      const r = loadRaceBest(c.id, sk);
+      if (r) rows.push(`<li class="race-row"><span class="who">${c.name}</span><span class="skill">${RIVAL_SKILLS[sk].label}</span>`
+        + `${medal(r.place)}<span class="time">${formatTime(r.t)}</span></li>`);
+    }));
+    list.innerHTML = rows.length ? rows.join('') : '<li class="empty">No races finished yet.</li>';
+    return;
+  }
+  const records = tab.id === 'free' ? loadRecords() : loadTrial(tab.id);
   if (!records.length) {
     list.innerHTML = `<li class="empty">${tab.id === 'free' ? 'No runs yet. Go fly!' : 'No finished runs yet.'}</li>`;
     return;
@@ -759,6 +807,7 @@ function renderRecords() {
 
 let lastRun = { time: 0, crashed: false, finished: false, best: false, rewinds: 0 };
 function renderOver() {
+  if (gameMode === 'race') { renderRaceOver(); return; }
   const trial = gameMode === 'trial';
   let title = lastRun.crashed ? 'Crashed!' : 'Run ended';
   if (lastRun.finished) title = 'Finished!';
@@ -767,10 +816,12 @@ function renderOver() {
   $('over-time').textContent = formatTime(lastRun.time);
   $('over-time').classList.toggle('void', trial && !lastRun.finished);
   $('over-note').textContent = trial && !lastRun.finished ? 'No time saved' : '';
+  $('over-best').textContent = 'New best!';
   $('over-best').classList.toggle('hidden', !lastRun.best);
   $('over-rewinds').textContent = trial && lastRun.finished ? `Rewinds: ${lastRun.rewinds}` : '';
   const board = $('over-board');
   board.innerHTML = '';
+  board.classList.remove('race');
   if (trial && lastRun.finished && lastRun.ghostTime != null) {
     const diff = lastRun.time - lastRun.ghostTime;
     const rows = [
@@ -789,6 +840,41 @@ function renderOver() {
   highlight('over-options', overIndex);
 }
 
+// Race results: everyone's place and time. Rivals still flying keep racing in
+// the background, and their times fill in here as they finish.
+function raceBoardRows() {
+  return standings(race).map((e, i) => {
+    const name = e.isPlayer ? 'You' : e.ps.name;
+    const color = e.isPlayer ? '#ff7a1a' : `#${e.ps.body.toString(16).padStart(6, '0')}`;
+    let time = e.finish != null ? formatTime(e.finish) : 'racing…';
+    if (e.isPlayer && e.finish == null) time = 'DNF';
+    return `<li class="${e.isPlayer ? 'you' : 'rival'}"><span class="rank">${i + 1}.</span>`
+      + `<span class="who"><span class="swatch" style="background:${color}"></span>${name}</span>`
+      + `<span class="time">${time}</span></li>`;
+  }).join('');
+}
+function renderRaceOver() {
+  const done = lastRun.finished;
+  $('over-title').textContent = done ? `${ordinal(lastRun.place)} place!` : 'Race ended';
+  $('over-course').textContent = `${course.name} · ${RIVAL_SKILLS[race.skillId].label} rivals`;
+  $('over-time').textContent = formatTime(lastRun.time);
+  $('over-time').classList.toggle('void', !done);
+  $('over-note').textContent = done ? '' : 'No result saved';
+  const newBest = done && (lastRun.best.place || lastRun.best.time);
+  $('over-best').textContent = lastRun.best && lastRun.best.place ? 'Best place!' : 'New best time!';
+  $('over-best').classList.toggle('hidden', !newBest);
+  $('over-rewinds').textContent = '';
+  const board = $('over-board');
+  const rows = raceBoardRows();
+  board.innerHTML = rows;
+  board.dataset.rows = rows;
+  board.classList.add('race');
+  board.classList.remove('hidden');
+  const options = [['retry', 'Race again'], ['courses', 'Choose course'], ['menu', 'Main menu']];
+  $('over-options').innerHTML = options.map(([a, t]) => `<li data-action="${a}">${t}</li>`).join('');
+  highlight('over-options', overIndex);
+}
+
 function highlight(listId, index) {
   [...$(listId).children].forEach((li, i) => li.classList.toggle('selected', i === index));
 }
@@ -800,7 +886,15 @@ function startCentering(resume) {
     rewinds = 0;
     ghost = gameMode === 'trial' ? loadGhost(course.id) : null;
     rec = gameMode === 'trial' ? { t: 0, f: [], rings: [] } : null;
-    resetFlight(gameMode === 'trial' ? course.spawn : SPAWN);
+    endRace();
+    if (gameMode === 'race') {
+      const slot = Math.floor(Math.random() * 4); // random grid spot
+      resetFlight(gridSpot(course, slot));
+      race = createRace(course, rivalSkill, { hits, ceiling: CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight });
+      syncRivals();
+    } else {
+      resetFlight(gameMode === 'trial' ? course.spawn : SPAWN);
+    }
     showRings();
   }
   setState('center');
@@ -818,6 +912,18 @@ function startTrial(c) {
   startCentering(false);
 }
 
+function startRace(c) {
+  gameMode = 'race';
+  course = c;
+  startCentering(false);
+}
+
+function endRace() {
+  race = null;
+  rivalPlanes.forEach((g) => { g.visible = false; });
+  setSeeThrough(plane, false);
+}
+
 // 3-2-1-GO. `kind` is 'countdown' (start / resume) or 'rewinding'.
 function startCountdown(kind = 'countdown') {
   clearTimeout(countdownTimer);
@@ -832,6 +938,10 @@ function startCountdown(kind = 'countdown') {
     el.classList.add('pop');
     if (steps[i] === 'GO!') {
       resumeAfterCenter = false;
+      if (race) {
+        race.you.active = true;
+        if (race.t > 0) race.you.protUntil = race.t + PROTECT_TIME; // see-through after a respawn
+      }
       setState('flight');
       el.classList.remove('hidden');
       countdownTimer = setTimeout(() => el.classList.add('hidden'), 700);
@@ -854,12 +964,15 @@ function rewind() {
   flight.boostLocked = locked;
   flight.time = time;
   rewinds++;
+  if (race) { race.you.active = false; resetPlayerProgress(race, ringIndex); }
   showRings();
   startCountdown('rewinding');
 }
 
 function endRun(crashed) {
-  if (gameMode === 'trial') {
+  if (gameMode === 'race') {
+    lastRun = { time: flight.time, crashed, finished: false, best: null, place: 0 };
+  } else if (gameMode === 'trial') {
     lastRun = { time: flight.time, crashed, finished: false, best: false, rewinds };
   } else {
     lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true), rewinds: 0 };
@@ -880,11 +993,28 @@ function finishTrial() {
   setState('over');
 }
 
+function finishRace() {
+  socket.emit('vibrate', [80, 60, 80, 60, 200]);
+  race.you.finish = race.t;
+  const place = standings(race).indexOf(race.you) + 1;
+  const best = saveRaceResult(course.id, race.skillId, place, flight.time);
+  lastRun = { time: flight.time, crashed: false, finished: true, best, place };
+  overIndex = 0;
+  setState('over');
+}
+
 function crash() {
   if (state !== 'flight') return;
   explode(flight.pos.clone(), flight.vel.clone());
   plane.visible = false;
   socket.emit('vibrate', [220, 80, 220]);
+  if (gameMode === 'race') {
+    // Races go on: back to the last ring after a short look at the crash.
+    race.you.active = false;
+    setState('crashing');
+    crashTimer = setTimeout(() => { plane.visible = true; rewind(); }, CRASH_SHOW * 1000);
+    return;
+  }
   endRun(true);
   setState('crashing');
   crashTimer = setTimeout(() => setState('over'), 1600);
@@ -907,24 +1037,26 @@ function onButton(name) {
       }
       if (name === 'ok') {
         if (current === 'free') startFree();
-        if (current === 'trial') { courseIndex = 0; setState('courses'); }
+        if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
+        if (current === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
         if (current === 'records') { recordsTab = 0; setState('records'); }
         if (current === 'sensitivity') changeSensitivity(1);
         return;
       }
       menuIndex = moveIndex(name, menuIndex, items.length);
-      highlight('menu-options', menuIndex);
+      renderMenu();
       break;
     }
     case 'courses': {
-      const count = courses.length + 2; // courses, Ghost row, Back
-      const onGhostRow = courseIndex === courses.length;
-      if (onGhostRow && (name === 'left' || name === 'right' || name === 'ok')) {
-        toggleGhost();
+      const count = courses.length + 2; // courses, Ghost / Rival skill row, Back
+      const onSettingRow = courseIndex === courses.length;
+      if (onSettingRow && (name === 'left' || name === 'right' || name === 'ok')) {
+        if (coursesForRace) changeRivalSkill(name === 'left' ? -1 : 1);
+        else toggleGhost();
         return;
       }
       if (name === 'ok') {
-        if (courseIndex < courses.length) startTrial(courses[courseIndex]);
+        if (courseIndex < courses.length) (coursesForRace ? startRace : startTrial)(courses[courseIndex]);
         else setState('menu');
         return;
       }
@@ -948,15 +1080,15 @@ function onButton(name) {
         endRun(false);
         setState('over');
       }
-      if (name === 'rewind' && gameMode === 'trial') rewind();
+      if (name === 'rewind' && onCourse()) rewind();
       break;
     case 'over': {
       const items = $('over-options').children;
       if (name === 'ok') {
         const action = items[overIndex].dataset.action;
         if (action === 'again') startFree();
-        if (action === 'retry') startTrial(course);
-        if (action === 'courses') { courseIndex = Math.max(0, courses.indexOf(course)); setState('courses'); }
+        if (action === 'retry') (gameMode === 'race' ? startRace : startTrial)(course);
+        if (action === 'courses') { coursesForRace = gameMode === 'race'; courseIndex = Math.max(0, courses.indexOf(course)); setState('courses'); }
         if (action === 'menu') { menuIndex = 0; setState('menu'); }
         return;
       }
@@ -989,12 +1121,22 @@ function onControllerStatus(connected) {
       pausedFrom = 'run';
       resumeAfterCenter = true;
       setState('paused');
+    } else if (state === 'crashing' && gameMode === 'race') {
+      clearTimeout(crashTimer);
+      plane.visible = true;
+      const keep = { time: flight.time, boost: flight.boost, locked: flight.boostLocked };
+      resetFlight(rewindPoint());
+      flight.time = keep.time; flight.boost = keep.boost; flight.boostLocked = keep.locked;
+      resetPlayerProgress(race, ringIndex);
+      pausedFrom = 'run';
+      resumeAfterCenter = true;
+      setState('paused');
     } else if (state === 'crashing') {
       clearTimeout(crashTimer);
       pausedFrom = 'over';
       setState('paused');
     } else {
-      pausedFrom = state === 'center' ? (gameMode === 'trial' ? 'courses' : 'menu') : state;
+      pausedFrom = state === 'center' ? (onCourse() ? 'courses' : 'menu') : state;
       setState('paused');
     }
   }
@@ -1006,6 +1148,7 @@ function onControllerStatus(connected) {
 const hud = {
   time: $('hud-time'), speed: $('hud-speed'), alt: $('hud-alt'), boost: $('boost-fill'), notice: $('hud-notice'),
   rings: $('hud-rings'), ringsBox: $('hud-rings-box'), arrow: $('ring-arrow'), map: $('minimap'),
+  place: $('hud-place'), placeBox: $('hud-place-box'),
 };
 const mapCtx = hud.map.getContext('2d');
 
@@ -1037,7 +1180,17 @@ function updateHud() {
     hud.notice.textContent = n.text;
     hud.notice.classList.toggle('info', !!n.info);
   }
-  if (gameMode === 'trial' && course) {
+  if (race) {
+    const place = standings(race).indexOf(race.you) + 1;
+    if (hud.place.dataset.place !== String(place)) {
+      hud.place.dataset.place = String(place);
+      hud.place.textContent = ordinal(place);
+      hud.placeBox.classList.remove('bump');
+      void hud.placeBox.offsetWidth;
+      hud.placeBox.classList.add('bump');
+    }
+  }
+  if (onCourse() && course) {
     const total = course.rings.length;
     hud.rings.textContent = `${Math.min(ringIndex + 1, total)} / ${total}`;
     updateArrow();
@@ -1105,6 +1258,17 @@ function drawMinimap() {
     g.fillStyle = r.gate ? '#ff9a1f' : (i === ringIndex ? '#ffe03a' : 'rgba(255, 224, 58, 0.45)');
     g.fill();
   });
+  if (race) {
+    race.bots.forEach((b, i) => {
+      if (b.status === 'crashed') return;
+      g.beginPath();
+      g.arc(b.p.pos.x, b.p.pos.z, 6.5 / k, 0, Math.PI * 2);
+      g.fillStyle = `#${RIVALS[i].body.toString(16).padStart(6, '0')}`;
+      g.globalAlpha = b.status === 'wait' || race.t < b.protUntil ? 0.45 : 1;
+      g.fill();
+      g.globalAlpha = 1;
+    });
+  }
   if (ghostPlane.visible) {
     g.beginPath();
     g.arc(ghostPlane.position.x, ghostPlane.position.z, 6 / k, 0, Math.PI * 2);
@@ -1121,6 +1285,40 @@ function drawMinimap() {
   g.closePath();
   g.fillStyle = '#ff7a1a';
   g.fill();
+}
+
+// ---------------------------------------------------------------------------
+// Race: move the rival planes, show crashes, buzz the phone on bumps
+// ---------------------------------------------------------------------------
+function syncRivals() {
+  if (!race) return;
+  race.bots.forEach((b, i) => {
+    const g = rivalPlanes[i];
+    g.visible = b.status !== 'crashed';
+    g.position.set(b.p.pos.x, b.p.pos.y, b.p.pos.z);
+    g.rotation.set(b.p.pitch, b.p.yaw, -b.p.roll);
+    setSeeThrough(g, b.status === 'wait' || race.t < b.protUntil);
+  });
+  const youClear = state === 'rewinding' || (race.you.active && race.t < race.you.protUntil);
+  setSeeThrough(plane, youClear);
+}
+
+function runRace(dt) {
+  stepRace(race, dt);
+  for (const e of race.events) {
+    if (e.type === 'crash') {
+      explode(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), new THREE.Vector3(e.vel.x, e.vel.y, e.vel.z), [e.bot.ps.body, e.bot.ps.wing, 0x1d2330], false);
+    } else if (e.type === 'bump' && (e.a.isPlayer || e.b.isPlayer)) {
+      socket.emit('vibrate', [Math.round(Math.min(160, 40 + e.strength * 2))]);
+    }
+  }
+  race.events.length = 0;
+  // Results on screen: rivals still racing re-order live, and fill in their times as they finish.
+  if (state === 'over') {
+    const rows = raceBoardRows();
+    const board = $('over-board');
+    if (board.dataset.rows !== rows) { board.dataset.rows = rows; board.innerHTML = rows; }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1160,10 +1358,16 @@ function frame() {
     stepFlight(dt);
     syncPlane();
     placeChaseCamera(false, dt);
+    if (race && state === 'flight') { trackPlayer(race, ringIndex); runRace(dt); }
   } else if (state === 'rewinding') {
     flight.time += dt; // the clock keeps running while rewinding
+    if (race) runRace(dt);
     syncPlane();
     placeChaseCamera(true);
+  } else if (state === 'crashing' && race) {
+    flight.time += dt; // in a race the crash costs time, the others fly on
+    runRace(dt);
+    placeChaseCamera(false, dt);
   } else if (state === 'countdown' || state === 'crashing' || (state === 'paused' && resumeAfterCenter)
              || (state === 'center' && resumeAfterCenter)) {
     syncPlane();
@@ -1172,6 +1376,8 @@ function frame() {
     syncPlane();
     placeChaseCamera(true);
   } else if (state === 'over') {
+    // Rivals still racing finish in the background (their times fill in).
+    if (race && race.bots.some((b) => b.finish == null) && race.t < (race.you.finish ?? race.t) + 240) runRace(dt);
     orbitCamera(dt * 0.6);
   } else {
     orbitCamera(dt);
@@ -1182,12 +1388,14 @@ function frame() {
   if (!RUN_VIEW_STATES.includes(state)) $('hud-gap').classList.add('hidden');
 
   // The next ring gently pulses.
-  if (gameMode === 'trial' && course && course.rings[ringIndex]) {
+  if (race) syncRivals();
+  if (onCourse() && course && course.rings[ringIndex]) {
     const m = ringGroups.get(course.id).meshes[ringIndex];
     m.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.06);
   }
 
   if (plane.visible && state !== 'paused') plane.userData.prop.rotation.z += dt * (flight.boosting ? 60 : 38);
+  if (race && state !== 'paused') race.bots.forEach((b, i) => { rivalPlanes[i].userData.prop.rotation.z += dt * (b.p.boosting ? 60 : 38); });
   updateDebris(dt);
   if (RUN_VIEW_STATES.includes(state)) updateHud();
   if (state !== 'flight') hud.arrow.classList.add('hidden');
@@ -1206,6 +1414,15 @@ window.__tiltFlight = {
   get input() { return { ...input }; },
   buildingCount: buildings.length,
   get trial() { return { mode: gameMode, course: course && course.id, ringIndex, rewinds, total: course ? course.rings.length : 0 }; },
+  get race() {
+    if (!race) return null;
+    return {
+      t: race.t, skill: race.skillId, place: standings(race).indexOf(race.you) + 1,
+      you: { u: race.you.u, active: race.you.active, finish: race.you.finish, protected: race.t < race.you.protUntil, slot: race.you.slot },
+      bots: race.bots.map((b) => ({ name: b.ps.name, status: b.status, u: b.u, ri: b.ri, finish: b.finish, crashes: b.crashes, bumps: b.bumps, x: b.p.pos.x, y: b.p.pos.y, z: b.p.pos.z })),
+    };
+  },
+  get rivalSkill() { return rivalSkill; },
   get ghost() { return { on: ghostOn, has: !!ghost, visible: ghostPlane.visible, t: ghost && ghost.t, x: ghostPlane.position.x, z: ghostPlane.position.z, frames: rec ? rec.f.length / 6 : 0 }; },
   courses: courses.map((c) => ({ id: c.id, rings: c.rings.map((r) => ({ pos: r.pos, normal: r.normal, gate: r.gate })) })),
   // Test only: place the plane (used to check ring detection without flying).

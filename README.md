@@ -1,12 +1,14 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane through a 4.8 km city of grey buildings scattered (no grid) in every size and height. Two modes:
+phone to fly an orange-and-blue plane through a 4.8 km city of grey buildings scattered (no grid) in every size and height. Three modes:
 
 - **Free Flight:** see how long you can last without crashing.
 - **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
   courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard; Medium and Hard squeeze between skyscraper pairs), against
   a see-through ghost of your best run.
+- **Race:** the same courses against 3 computer rivals (red, green, purple) at
+  Rookie, Pro or Ace skill. Planes bump each other.
 
 ## What you need
 
@@ -49,7 +51,7 @@ phone to fly an orange-and-blue plane through a 4.8 km city of grey buildings sc
 | Recenter | Makes your current grip "level" |
 | Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
 | Escape | "End run?" with Cancel / Confirm (disappears after 3 s) |
-| **REWIND** (Time Trial, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
+| **REWIND** (Time Trial and Race, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
 
 Every run starts by centering your phone, followed by a 3-2-1 countdown.
 Crashing into a building or the ground ends the run.
@@ -66,9 +68,19 @@ At each ring a green "−0.8 s" or red "+1.2 s" shows if you're ahead or behind,
 and the finish screen ranks You vs Ghost. Turn the ghost on/off on the Time
 Trial course list.
 
-The main menu shows your best Free Flight time and your best time on each
-course next to the crown. Best Records has a tab for each (left/right to switch)
-with the top 10, saved in the computer's browser.
+**Race:** pick a course and the rival skill (Rookie / Pro / Ace) on the Race
+course list. You start in a random spot of a 2×2 grid. Rivals fly the same plane
+as you, each in its own style, and bump when it pays off (Pros and Aces love
+knocking you into a wall). A bump never crashes anyone by itself: the faster
+plane gives the bigger shove and loses only a little speed. Crash or rewind and
+you go back to your last ring with a 3-2-1 while the others fly on, then you're
+see-through (no bumps) for 2 seconds. The race ends when you cross the finish;
+rivals still flying keep going and their times fill in on the results.
+
+The main menu's crown row follows the highlighted mode: your longest Free
+Flight, your best Time Trial times, or your best Race place and time (for the
+rival skill you last used). Best Records has a tab for each (left/right to
+switch), plus a Races tab, saved in the computer's browser.
 
 ## Troubleshooting
 
@@ -87,7 +99,9 @@ with the top 10, saved in the computer's browser.
 server.js              Web server + Socket.IO relay (HTTP for the screen, HTTPS for the phone)
 public/screen.html     Big-screen game page
 public/screen.js       Game: plane, flight model, rings, screens, HUD, records (Three.js)
-public/world.js        City layout and the three time-trial courses (no Three.js)
+public/world.js        City layout and the three courses (no Three.js)
+public/race.js         Shared flight physics, race rivals and bumps (no Three.js)
+tools/sim-race.mjs     Simulates rival-only races on every course and skill: `node tools/sim-race.mjs`
 public/city.json       The generated city (made by tools/build-city.mjs)
 tools/build-city.mjs   Regenerates city.json: run `node tools/build-city.mjs` after changing courses or city rules
 public/screen.css      Big-screen styles
@@ -95,4 +109,4 @@ public/controller.*    Phone controller page (tilt, buttons, confirm)
 ```
 
 Tuning values (speeds, boost length, turn rate, limits) are at the top of
-`public/screen.js`.
+`public/race.js`; controls (dead zone, sensitivity) at the top of `public/screen.js`.

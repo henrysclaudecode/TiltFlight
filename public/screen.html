@@ -26,6 +26,7 @@
     </div>
     <div id="hud-notice" class="notice hidden"></div>
     <div id="hud-gap" class="hud-gap hidden"></div>
+    <div id="hud-place-box" class="hud-place race-only"><span class="label">Position</span><span id="hud-place">1st</span></div>
     <div id="hud-rings-box" class="hud-rings trial-only"><span class="label">Ring</span><span id="hud-rings">1 / 22</span></div>
     <canvas id="minimap" class="minimap trial-only"></canvas>
     <div id="ring-arrow" class="ring-arrow hidden"></div>
@@ -62,11 +63,13 @@
           <rect x="10" y="36" width="44" height="6" fill="#d99a12"/>
         </svg>
         <div class="best-grid" id="best-grid"></div>
+        <div class="best-caption" id="best-caption"></div>
       </div>
       <h1 class="logo small">Tilt<span>Flight</span></h1>
       <ul class="options" id="menu-options">
         <li data-action="free">Free Flight</li>
         <li data-action="trial">Time Trial</li>
+        <li data-action="race">Race</li>
         <li data-action="records">Best Records</li>
         <li data-action="sensitivity" class="setting">Turn sensitivity <span class="setting-value"><span class="arrow">&#9664;</span><span id="menu-sensitivity">Medium</span><span class="arrow">&#9654;</span></span></li>
       </ul>
@@ -77,8 +80,8 @@
   <!-- Time trial: choose a course -->
   <section id="ui-courses" class="panel-screen hidden">
     <div class="card courses-card">
-      <h2>Time Trial</h2>
-      <p class="help">Fly through every ring in order, then the gold gate. One lap.</p>
+      <h2 id="courses-title">Time Trial</h2>
+      <p class="help" id="courses-help">Fly through every ring in order, then the gold gate. One lap.</p>
       <ul class="options courses" id="course-options"></ul>
     </div>
   </section>

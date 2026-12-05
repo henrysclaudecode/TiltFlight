@@ -25,5 +25,6 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 
 ## Project
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
-- Game code: public/screen.js (tuning constants at top); controller: public/controller.js
+- Game code: public/screen.js (controls at top); flight physics + race rivals: public/race.js (tuning at top); controller: public/controller.js
+- After changing rivals, the courses or the city, run `node tools/sim-race.mjs 4` (rival-only races, a few seconds): every rival should finish with few crashes.
 - City: public/world.js holds courses + city rules; the layout is baked into public/city.json by `node tools/build-city.mjs` (~4 min). Re-run it after changing courses or city rules, and commit city.json.

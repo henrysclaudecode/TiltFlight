@@ -57,13 +57,14 @@ export const COURSES = [
     id: 'towers',
     name: 'Tower Gates',
     difficulty: 'Hard',
-    radius: 90,
+    radius: 70,      // tighter turns than Alley Run
     clear: 16,       // Easy width between squeezes
     squeezes: { tight: 7, needle: 6 }, // these are its tower gates
     ringCount: 25,
-    points: [ // skyscraper district, north-east; square to the city so squeezes line up
-      [1500, -1100, 45], [1500, -1500, 140], [1500, -1900, 35], [1050, -1900, 130], [1050, -2300, 30],
-      [1500, -2300, 145], [1950, -2300, 55], [1950, -1800, 150], [2200, -1800, 120], [2200, -1100, 70],
+    points: [ // skyscraper district, north-east: 14 tight turns, a climb or dive on every leg
+      [1300, -1100, 70], [1300, -1400, 140], [1000, -1400, 45], [1000, -1750, 130], [1350, -1750, 35],
+      [1350, -2050, 120], [1050, -2050, 50], [1050, -2300, 120], [1700, -2300, 40], [1700, -1950, 150],
+      [2000, -1950, 60], [2000, -1600, 135], [1700, -1600, 40], [1700, -1100, 110],
     ],
   },
 ];
@@ -278,10 +279,10 @@ function makeHash() {
 }
 
 // Squeezes: pairs of skyscrapers, 50 m long, either side of a straight part of
-// a Medium/Hard route. Tight 23-28 m apart, needle 18-22 m.
+// a Medium/Hard route. Tight 20-25 m apart, needle 15-19 m.
 const SQUEEZE_LENGTH = 50;
-const SQUEEZE_WIDTH = { tight: [23, 28], needle: [18, 22] };
-function buildSqueezes(courses, rand) {
+const SQUEEZE_WIDTH = { tight: [20, 25], needle: [15, 19] };
+export function buildSqueezes(courses, rand) {
   const out = [];
   for (const c of courses) {
     if (!c.squeezes) continue;
@@ -291,24 +292,20 @@ function buildSqueezes(courses, rand) {
     // Spots where the route runs straight (and square) for the whole squeeze.
     const ok = [];
     for (let sv = 140; sv < c.path.length - 40; sv += 2) {
-      const t0 = c.path.tangentAt(sv - SQUEEZE_LENGTH / 2 - 8);
-      const t1 = c.path.tangentAt(sv + SQUEEZE_LENGTH / 2 + 8);
+      const t0 = c.path.tangentAt(sv - SQUEEZE_LENGTH / 2 - 40); // 40 m of straight to line up first
+      const t1 = c.path.tangentAt(sv + SQUEEZE_LENGTH / 2 + 15);
       const t = c.path.tangentAt(sv);
       const flat = (v) => Math.hypot(v.x, v.z);
       const same = (a) => (a.x * t.x + a.z * t.z) / (flat(a) * flat(t)) > 0.99999;
       const square = Math.abs(t.x) < 1e-3 || Math.abs(t.z) < 1e-3;
       if (same(t0) && same(t1) && square) ok.push(sv);
     }
-    const chosen = [];
+    // Pack as many spots as fit (earliest first), then spread the squeezes over them.
+    const packed = [];
+    for (const sv of ok) if (!packed.length || sv - packed[packed.length - 1] >= SQUEEZE_LENGTH + 45) packed.push(sv);
     kinds.forEach((kind, k) => {
-      const want = 140 + ((c.path.length - 180) * (k + 0.5)) / kinds.length;
-      let best = null;
-      for (const sv of ok) {
-        if (chosen.some((q) => Math.abs(q - sv) < SQUEEZE_LENGTH + 60)) continue;
-        if (best === null || Math.abs(sv - want) < Math.abs(best - want)) best = sv;
-      }
-      if (best === null) return;
-      chosen.push(best);
+      if (k >= packed.length) return;
+      const best = packed[kinds.length > 1 ? Math.round((k * (packed.length - 1)) / (kinds.length - 1)) : 0];
       const p = c.path.pointAt(best);
       const t = c.path.tangentAt(best);
       const [lo, hi] = SQUEEZE_WIDTH[kind];
