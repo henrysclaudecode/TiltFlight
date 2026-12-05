@@ -7,6 +7,7 @@
 // Coordinates are game metres (2.25 x real size), stored as int16 in 0.5 m units.
 
 import { landmarkParts, landmarkSolids } from './landmarks.js';
+import { bridgeParts } from './bridges.js';
 
 export const SHAPE = { FLAT: 0, MANSARD: 1, DOME: 2, PYRAMID: 3 };
 const Q = 0.5;
@@ -129,8 +130,8 @@ export function outsidePeri(meta, x, z) {
 
 // Load everything (browser: fetch; Node: pass a reader returning ArrayBuffers).
 export async function loadParis(read = async (name) => (await fetch(`/paris/${name}`)).arrayBuffer()) {
-  const [cityBuf, groundBuf, treesBuf, terrainBuf, metaBuf] = await Promise.all(
-    ['city.bin', 'ground.bin', 'trees.bin', 'terrain.bin', 'meta.json'].map((n) => read(n)),
+  const [cityBuf, groundBuf, treesBuf, terrainBuf, metaBuf, bridgesBuf] = await Promise.all(
+    ['city.bin', 'ground.bin', 'trees.bin', 'terrain.bin', 'meta.json', 'bridges.json'].map((n) => read(n)),
   );
   return {
     city: parseTiled(cityBuf),
@@ -138,6 +139,7 @@ export async function loadParis(read = async (name) => (await fetch(`/paris/${na
     trees: parseTiled(treesBuf),
     terrain: parseTerrain(terrainBuf),
     meta: JSON.parse(new TextDecoder().decode(metaBuf)),
+    bridges: JSON.parse(new TextDecoder().decode(bridgesBuf)),
   };
 }
 
@@ -192,7 +194,8 @@ export function makeParisHitTest(paris, radius) {
     solids.push({ rings: b.rings, bottom: b.min > 0 ? b.base + b.min : -1e9, top: b.base + b.top + roof, minX, maxX, minZ, maxZ });
   });
   // the hand-made landmarks (landmarks.js)
-  for (const s of landmarkSolids(landmarkParts(paris.meta, (x, z) => terrainAt(paris.terrain, x, z)))) {
+  const parts = [...landmarkParts(paris.meta, (x, z) => terrainAt(paris.terrain, x, z)), ...bridgeParts(paris)];
+  for (const s of landmarkSolids(parts)) {
     let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
     for (let i = 0; i < s.ring.length; i += 2) {
       minX = Math.min(minX, s.ring[i]); maxX = Math.max(maxX, s.ring[i]);

@@ -58,7 +58,7 @@ Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Ti
 | **BOOST** (hold) | Extra speed while the meter lasts (8 s, refills in 5 s) |
 | Recenter | Makes your current grip "level" |
 | Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
-| Main menu: Graphics (left/right) | High (sun shadows, sharpest, furthest view) / Low (for slower computers) |
+| Main menu: Graphics (left/right) | High (sun shadows, close-up detail: dormers, chimneys, awnings, street lamps, parked cars; furthest view) / Low (for slower computers) |
 | Escape | Ends the run straight away |
 | **REWIND** (Time Trial and Race, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
 
@@ -117,6 +117,7 @@ public/paris.js        Paris data: file readers, terrain height, crash test (no 
 public/paris-scene.js  Paris on screen: streams 1 km tiles around the camera, windows shader, trees
 public/paris-worker.js Builds a tile (buildings, roofs, domes, ground texture, trees) off the main thread
 public/landmarks.js    Hand-made landmarks (shapes shared by drawing and crash test; landmarks-scene.js draws them)
+public/bridges.js      The bridges in 3D from paris/bridges.json (solid; fly under the arches)
 public/paris/          The baked Paris (city, ground, trees, terrain .bin files + meta.json)
 tools/paris/           Paris bake (Python): extract.py reads an OSM extract, bake.py writes public/paris/
 public/screen.css      Big-screen styles

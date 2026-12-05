@@ -331,6 +331,182 @@ function montparnasse() {
   ];
 }
 
+// ---------------------------------------------------------------------------
+// Classical helpers: a row of columns, a hipped roof
+const column = (a, b, r, y0, y1, mat = 'column') => [ngon(a, b, r * 1.25, r * 1.25, y0, y0 + 0.8, 'stone', 8), ngon(a, b, r, r * 0.88, y0 + 0.8, y1 - 1, mat, 10), box(a - r * 1.3, a + r * 1.3, b - r * 1.3, b + r * 1.3, y1 - 1, y1, 'stone')];
+const colRow = (a0, a1, b, n, r, y0, y1, alongB = false) => Array.from({ length: n }, (_, i) => { const t = a0 + ((a1 - a0) * i) / (n - 1); return alongB ? column(b, t, r, y0, y1) : column(t, b, r, y0, y1); }).flat();
+const hipped = (a0, a1, b0, b1, y0, y1, inset, mat, extra) => ({ bot: rect(a0, a1, b0, b1), top: rect(a0 + inset, a1 - inset, b0 + inset, b1 - inset), y0, y1, mat, ...extra });
+
+// Les Invalides: the gilded dome church (a = north, the portico faces south)
+function invalides() {
+  const P = [
+    box(-30, 30, -27, 27, -3, 28, 'classicWall'),
+    box(-31, 31, -28, 28, 28, 30, 'stone'),
+    box(-36, -30, -13, 13, -3, 1, 'stone'), // steps
+    box(-34, -30, -11, 11, 1, 25, 'classicWall'),
+    ...colRow(-11, 11, -35, 6, 0.75, 1, 25, true),
+    box(-35.5, -30, -12, 12, 25, 27.5, 'stone'),
+    gableA(-35.5, -30, -12.5, 12.5, 27.5, 33, 'stone', { faces: F({ na: 'pediment' }) }),
+    ngon(0, 0, 17, 17, 28, 34, 'stone', 24),
+    ngon(0, 0, 14.5, 14.5, 34, 47, 'drumWall', 24),
+    ngon(0, 0, 15.6, 15.6, 47, 49.6, 'stone', 24),
+    ...dome(0, 0, 14.2, 49.6, 'gilt', 8, 1.58, 24),
+    ngon(0, 0, 3.2, 3.2, 72, 79, 'gold', 8),
+    ngon(0, 0, 3.6, 3.6, 79, 80, 'gold', 8),
+    ngon(0, 0, 3, 0.2, 80, 100, 'gold', 8),
+    ngon(0, 0, 0.35, 0.2, 100, 107, 'gold', 6),
+  ];
+  for (let k = 0; k < 16; k++) { const t = ((k + 0.5) / 16) * Math.PI * 2; P.push(...column(16 * Math.cos(t), 16 * Math.sin(t), 0.55, 34, 47)); }
+  for (const [a, b] of [[-20, -20], [-20, 20], [20, -20], [20, 20]]) P.push(ngon(a, b, 4.2, 4.2, 30, 33, 'stone', 12), ...dome(a, b, 4.2, 33, 'roof', 4, 1.1, 12));
+  return P;
+}
+
+// Pantheon: a Greek cross, the deep portico (facing west), the dome on its ring of columns
+function pantheon() {
+  const P = [
+    box(-40, 48, -19, 19, -3, 24, 'blindWall'),
+    box(-12, 28, -42, 42, -3, 24, 'blindWall'),
+    box(-41, 49, -20, 20, 24, 26, 'stone'), box(-13, 29, -43, 43, 24, 26, 'stone'),
+    box(-58, -40, -22, 22, -3, 1.5, 'stone'),
+    ...colRow(-19, 19, -55, 6, 0.95, 1.5, 21),
+    ...colRow(-19, 19, -50.5, 6, 0.95, 1.5, 21),
+    ...colRow(-46, -42, -19, 2, 0.95, 1.5, 21, false), ...colRow(-46, -42, 19, 2, 0.95, 1.5, 21, false),
+    box(-56.5, -40, -20.5, 20.5, 21, 24.5, 'stone'),
+    gableA(-56.5, -40, -21, 21, 24.5, 31.5, 'stone', { faces: F({ na: 'pediment' }) }),
+    box(-3, 21, -12, 12, 24, 35, 'blindWall'),
+    ngon(9, 0, 14, 14, 35, 48, 'blindWall', 24),
+    ngon(9, 0, 17.4, 17.4, 47, 49, 'stone', 32),
+    ngon(9, 0, 15, 15, 49, 55, 'drumWall', 24),
+    ...dome(9, 0, 14, 55, 'roof', 7, 1.05, 24),
+    ngon(9, 0, 3, 3, 69.5, 77, 'scLantern', 12),
+    ...dome(9, 0, 3.3, 77, 'roof', 3, 1, 12),
+    ngon(9, 0, 0.4, 0.1, 80, 83, 'roof', 6),
+  ];
+  for (let k = 0; k < 28; k++) { const t = ((k + 0.5) / 28) * Math.PI * 2; P.push(...column(9 + 16.4 * Math.cos(t), 16.4 * Math.sin(t), 0.55, 35, 47)); }
+  return P;
+}
+
+// Opera Garnier: the gilded front (facing south-south-east, +a), the green dome over the hall, the stage roof with Apollo
+function opera() {
+  const P = [
+    box(50, 72, -34, 34, -3, 31, 'classicWall', { faces: F({ pa: 'operaFront' }) }),
+    box(51, 71, -31, 31, 31, 36, 'stone'),
+    box(72, 76, -34, 34, -3, 1, 'stone'),
+    ...dome(61, -32, 4.5, 31, 'copper', 4, 1.2, 12), ...dome(61, 32, 4.5, 31, 'copper', 4, 1.2, 12),
+    box(69, 72, -33, -29, 36, 41, 'gold'), box(69, 72, 29, 33, 36, 41, 'gold'),
+    box(18, 50, -31, 31, -3, 33, 'classicWall'),
+    hipped(18, 50, -31, 31, 33, 37, 4, 'copper'),
+    ngon(4, 0, 27, 27, -3, 33, 'classicWall', 24),
+    ...dome(4, 0, 25, 33, 'copper', 6, 0.42, 24),
+    ngon(4, 0, 4, 2.5, 43.5, 47, 'gold', 12), ngon(4, 0, 2.2, 0.3, 47, 51, 'gold', 8),
+    box(-36, -12, -30, 30, -3, 44, 'classicWall'),
+    gableA(-36, -12, -30.5, 30.5, 44, 58, 'copper', { faces: F({ pa: 'stone', na: 'stone' }) }),
+    box(-13.5, -11, -1.5, 1.5, 58, 65, 'gold'), // Apollo with his lyre
+    box(-13, -10.5, -31, -28, 44, 50, 'gold'), box(-13, -10.5, 28, 31, 44, 50, 'gold'), // the Pegasi
+    box(-74, -36, -38, 38, -3, 28, 'classicWall'),
+    hipped(-74, -36, -38, 38, 28, 32, 3, 'roof'),
+  ];
+  for (const s of [-1, 1]) P.push(ngon(-2, s * 44, 11, 11, -3, 24, 'classicWall', 16), ...dome(-2, s * 44, 11, 24, 'copper', 4, 0.55, 16));
+  return P;
+}
+
+// Grand Palais: the glass barrel vault over the nave (a = north), the glass dome, the colonnade facing east
+function grandPalais() {
+  const vault = (r, h) => (s) => 20 + h * Math.sqrt(Math.max(0, 1 - (s / r) * (s / r)));
+  const vN = vault(30, 24); const vW = vault(25, 20);
+  return [
+    box(-102, 102, -31, 31, -3, 20, 'classicWall'),
+    box(-110, 110, 31, 41, -3, 22, 'colonnadeWall'),
+    box(-110, 110, 30, 42, 22, 24.5, 'stone'),
+    box(-22, 22, 41, 49, -3, 30, 'classicWall'),
+    box(-23, 23, 40, 50, 30, 32, 'stone'),
+    box(-26, 26, -80, -31, -3, 20, 'classicWall'),
+    ...curveFill(-30, 30, -102, 102, (s) => vN(s) - 0.9, vN, 'steel', 16, true, { capTop: 'glassVault', capBot: 'glassVault' }),
+    ...curveFill(-25, 25, -80, -28, (s) => vW(s) - 0.9, vW, 'steel', 14, false, { capTop: 'glassVault', capBot: 'glassVault' }),
+    ngon(0, 0, 21, 21, 20, 38, 'glassVault', 16),
+    ...dome(0, 0, 21, 38, 'glassVault', 6, 0.75, 16),
+    ngon(0, 0, 2.2, 2.2, 53.5, 57, 'steel', 8), ngon(0, 0, 0.3, 0.2, 57, 66, 'steel', 6),
+    box(104, 110, 35, 40, 24.5, 32, 'bronze'), box(-110, -104, 35, 40, 24.5, 32, 'bronze'), // the quadrigas
+  ];
+}
+
+// Sainte-Chapelle: a glass cage of tall windows, steep roof, slender spire (a = east)
+function sainteChapelle() {
+  const P = [
+    box(-18, 12, -8.5, 8.5, -3, 34, 'chapelWall'),
+    ngon(12, 0, 8.5, 8.5, -3, 34, 'chapelWall', 10),
+    gableA(-18, 12, -9, 9, 34, 44, 'roof', { faces: F({ na: 'stone' }) }),
+    ngon(12, 0, 9, 0.3, 34, 44, 'roof', 10),
+    box(-21.5, -18, -8.5, 8.5, -3, 34, 'stone', { faces: F({ na: 'chapelFront' }) }),
+    gableA(-21.5, -18, -8.5, 8.5, 34, 42, 'stone'),
+    ngon(1, 0, 2.6, 2.4, 44, 52, 'spire', 8), ngon(1, 0, 2.4, 0.08, 52, 75, 'roof', 8),
+  ];
+  for (const s of [-1, 1]) P.push(ngon(-20, s * 8.6, 1.9, 1.9, -3, 38, 'stone', 8), ngon(-20, s * 8.6, 2, 0.1, 38, 46, 'stone', 8));
+  for (let a = -16.5; a <= 10.5; a += 4.5) for (const s of [-1, 1]) P.push(box(a - 0.7, a + 0.7, s * 8.5 - (s < 0 ? 1.6 : 0), s * 8.5 + (s > 0 ? 1.6 : 0), -3, 32, 'stone'), ngon(a, s * 9.3, 0.8, 0.05, 32, 37, 'stone', 4));
+  return P;
+}
+
+// Tour Saint-Jacques: a flamboyant Gothic bell tower with corner buttresses and St James on top
+function tourSaintJacques() {
+  const P = [box(-5.5, 5.5, -5.5, 5.5, -3, 48, 'gothicPanel'), box(-6, 6, -6, 6, 48, 50, 'stone', { faces: F({ nb: 'ndParapet', pa: 'ndParapet', pb: 'ndParapet', na: 'ndParapet' }) })];
+  for (const [a, b] of [[-5.5, -5.5], [-5.5, 5.5], [5.5, -5.5], [5.5, 5.5]]) P.push(box(a - 1, a + 1, b - 1, b + 1, -3, 47, 'stone'), ngon(a, b, 1.1, 0.06, 47, 54, 'stone', 6));
+  P.push(ngon(4.5, 4.5, 2, 2, 50, 54, 'stone', 8), box(3.8, 5.2, 3.8, 5.2, 54, 58.5, 'stone'));
+  return P;
+}
+
+// Hotel de Ville: neo-Renaissance, tall slate roofs, corner pavilions, the central belfry (front faces west, -b)
+function hotelDeVille() {
+  const P = [
+    box(-72, 72, -44, 44, -3, 21, 'renWall'),
+    hipped(-72, 72, -44, 44, 21, 31, 8, 'slate'),
+    box(-11, 11, -48, -36, -3, 26, 'renWall'),
+    hipped(-11, 11, -48, -36, 26, 37, 4.5, 'slate'),
+    box(-3.2, 3.2, -45.2, -38.8, 37, 43, 'clock'),
+    ngon(0, -42, 3.6, 3.6, 43, 44.5, 'stone', 8),
+    ...dome(0, -42, 3.4, 44.5, 'slate', 4, 1.5, 8),
+    ngon(0, -42, 0.9, 0.9, 49.5, 52, 'gold', 6), ngon(0, -42, 0.5, 0.05, 52, 56, 'gold', 6),
+  ];
+  for (const [a, b] of [[-66, -38], [-66, 38], [66, -38], [66, 38]]) {
+    P.push(box(a - 7, a + 7, b - 7, b + 7, -3, 24, 'renWall'), taper(a, b, 14, 14, 3, 3, 24, 40, 'slate'), ngon(a, b, 0.4, 0.05, 40, 45, 'gold', 6));
+  }
+  for (const a of [-38, 38]) P.push(box(a - 8, a + 8, -47, -40, -3, 23, 'renWall'), taper(a, -43.5, 16, 7, 6, 1, 23, 32, 'slate'));
+  return P;
+}
+
+// Centre Pompidou: glass box in a white steel cage, coloured pipes on the east side, the red escalator tube on the west
+function pompidou() {
+  const P = [box(-83, 83, -29, 29, -3, 42, 'pompidou'), box(-84, 84, -30, 30, 42, 43.5, 'whiteSteel')];
+  for (let a = -83; a <= 83.1; a += 12.75) for (const s of [-1, 1]) P.push(box(a - 0.6, a + 0.6, s * 29 - (s < 0 ? 3 : 0), s * 29 + (s > 0 ? 3 : 0), -3, 44, 'whiteSteel'));
+  for (let y = 7; y <= 42; y += 7) for (const s of [-1, 1]) P.push(box(-83, 83, s * 29 - (s < 0 ? 3 : 0), s * 29 + (s > 0 ? 3 : 0), y - 0.6, y, 'whiteSteel'));
+  const cols = ['pipeBlue', 'pipeGreen', 'pipeBlue', 'pipeYellow', 'pipeGreen', 'pipeRed', 'pipeBlue'];
+  let k = 0;
+  for (let a = -76; a <= 76; a += 9.5) { const m = cols[k++ % cols.length]; const r = m === 'pipeBlue' ? 1.8 : 1.1; P.push(ngon(a, 33.5 + r, r, r, -3, 47, m, 10)); }
+  for (let a = -70; a <= 70; a += 35) P.push(box(a - 6, a + 6, -4, 4, 43.5, 47, 'pipeBlue'));
+  // the escalator: tubes climbing across the west front, with galleries at the top
+  let a0 = -72; let y0 = 3;
+  for (let f = 0; f < 5; f++) {
+    const a1 = a0 + 22; const y1 = y0 + 7.4;
+    const tube = (lo, hi, mat) => ({ bot: [[a0, -36, y0 + lo], [a1, -36, y1 + lo], [a1, -32.5, y1 + lo], [a0, -32.5, y0 + lo]], top: [[a0, -36, y0 + hi], [a1, -36, y1 + hi], [a1, -32.5, y1 + hi], [a0, -32.5, y0 + hi]], y0: y0 + lo, y1: y1 + hi, mat });
+    P.push(tube(0, 1, 'pipeRed'), tube(1, 3.6, 'tube'));
+    P.push(box(a1, a1 + 4, -36, -32.5, y1, y1 + 1, 'pipeRed'), box(a1, a1 + 4, -36, -32.5, y1 + 1, y1 + 3.6, 'tube'));
+    a0 = a1 + 4; y0 = y1;
+  }
+  return P;
+}
+
+// Pont Alexandre III: the four pylons with their gilded winged horses (the deck is a normal bridge)
+function pylon() {
+  return [
+    box(-4, 4, -4, 4, -2, 4, 'stone'),
+    taper(0, 0, 5, 5, 4, 4, 4, 17, 'stone'),
+    box(-2.8, 2.8, -2.8, 2.8, 17, 19, 'stone'),
+    box(-1.4, 1.4, -1.8, 1.8, 19, 25, 'gold'),
+    box(-0.4, 0.4, -3.2, -1.8, 21, 25.5, 'gold'), box(-0.4, 0.4, 1.8, 3.2, 21, 25.5, 'gold'),
+  ];
+}
+const PA3 = { lon: 2.31354, lat: 48.86365 };
+const pa3 = (a, b) => ({ lon: PA3.lon + b / 73230, lat: PA3.lat + a / 110540 });
+
 export const LANDMARKS = [
   { id: 'eiffel', name: 'Eiffel Tower', lon: 2.29448, lat: 48.85826, bearing: 44, build: eiffel },
   { id: 'arc', name: 'Arc de Triomphe', lon: 2.29504, lat: 48.87378, bearing: 25, build: arc },
@@ -341,6 +517,15 @@ export const LANDMARKS = [
   { id: 'pyramid-e', name: 'Louvre small pyramid', lon: 2.336442, lat: 48.860865, bearing: 111, build: smallPyramid },
   { id: 'pyramid-n', name: 'Louvre small pyramid', lon: 2.336078, lat: 48.861394, bearing: 111, build: smallPyramid },
   { id: 'montparnasse', name: 'Tour Montparnasse', lon: 2.32198, lat: 48.84211, bearing: 39, build: montparnasse },
+  { id: 'invalides', name: 'Les Invalides', lon: 2.31254, lat: 48.85503, bearing: 0, build: invalides },
+  { id: 'pantheon', name: 'Pantheon', lon: 2.34610, lat: 48.84620, bearing: 108, build: pantheon },
+  { id: 'opera', name: 'Opera Garnier', lon: 2.33172, lat: 48.87202, bearing: 164, build: opera },
+  { id: 'grandpalais', name: 'Grand Palais', lon: 2.31238, lat: 48.86616, bearing: 179, build: grandPalais },
+  { id: 'saintechapelle', name: 'Sainte-Chapelle', lon: 2.34502, lat: 48.85539, bearing: 119, build: sainteChapelle },
+  { id: 'saintjacques', name: 'Tour Saint-Jacques', lon: 2.34892, lat: 48.85800, bearing: 111, build: tourSaintJacques },
+  { id: 'hoteldeville', name: 'Hotel de Ville', lon: 2.35254, lat: 48.85644, bearing: 20, build: hotelDeVille },
+  { id: 'pompidou', name: 'Centre Pompidou', lon: 2.35244, lat: 48.86053, bearing: 20, build: pompidou },
+  ...[[-82, -23], [-82, 23], [82, -23], [82, 23]].map(([a, b], i) => ({ id: 'pa3-' + i, name: 'Pont Alexandre III', ...pa3(a, b), bearing: 1, build: pylon })),
 ];
 
 // Every landmark's prisms in game coordinates:

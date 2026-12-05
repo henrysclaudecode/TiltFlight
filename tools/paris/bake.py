@@ -207,7 +207,8 @@ EIFFEL = proj(2.29448, 48.85826)
 
 # Landmarks are hand-made in public/landmarks.js: leave out everything inside their OSM outlines
 # (Arc de Triomphe, Notre-Dame, Sacre-Coeur, Louvre pyramids, Tour Montparnasse; the Eiffel Tower by distance).
-LANDMARK_IDS = {226413508, 201611261, 23762981, 375076234, 16406633, 53815259, 53815260, 53815261}
+LANDMARK_IDS = {226413508, 201611261, 23762981, 375076234, 16406633, 53815259, 53815260, 53815261,
+                112452790, 16407465, 54667456, 56185523, 3344870, 20326709, 284089, 55503397}
 landmark_areas = [p.buffer(1.5 * S) for kind, oid, fw, t, rings in data['areas'] if oid in LANDMARK_IDS and kind == 'b' for p in polys(rings)]
 print('landmark outlines', len(landmark_areas))
 
@@ -490,6 +491,7 @@ def ring_bytes(coords):
 limit = BAND + 400
 MAPBOX = box(GX0 + 1, GZ0 + 1, GX0 + TX * TILE - 1, GZ0 + TZ * TILE - 1)
 greens = []                     # for extra trees in parks and woods
+waters = []                     # for the 3D bridges
 nground = 0
 for kind, oid, fw, t, rings in data['areas']:
     if kind != 'g':
@@ -514,6 +516,8 @@ for kind, oid, fw, t, rings in data['areas']:
         add_feature(blob, p.bounds); nground += 1
         if code in (2, 9, 4):
             greens.append((code, p))
+        if code == 1:
+            waters.append(p)
 
 WIDTH = {'motorway': 24, 'trunk': 20, 'primary': 17, 'secondary': 14, 'tertiary': 11, 'motorway_link': 8, 'trunk_link': 8,
          'primary_link': 8, 'secondary_link': 8, 'tertiary_link': 8, 'residential': 8, 'unclassified': 7, 'living_street': 6,
@@ -545,6 +549,31 @@ for t, pts in data['lines']:
         blob = struct.pack('<BBBB', 1, code, min(255, int(round(w * S / Q))), 1) + ring_bytes(list(g.coords))
         add_feature(blob, g.bounds); nground += 1
 print('ground features', nground)
+
+# --- Bridges over water: drawn in 3D and solid (public/bridges.js builds them) ---
+wtree = STRtree(waters)
+bridges = []
+for t, pts in data['lines']:
+    if t.get('bridge') not in ('yes', 'viaduct') or not (t.get('highway') or t.get('railway')):
+        continue
+    hw, rw = t.get('highway'), t.get('railway')
+    w = 8.0 if rw else WIDTH.get(hw)
+    if w is None:
+        continue
+    xy = [proj(*c) for c in pts]
+    line = LineString(xy)
+    if line.length < 15 * S or outside_by(*xy[0]) > limit:
+        continue
+    wet = [waters[i] for i in wtree.query(line)]
+    over = sum(line.intersection(p).length for p in wet if p.intersects(line))
+    if over < 8 * S:
+        continue
+    line = line.simplify(0.5 * S)
+    bridges.append({'name': t.get('name', ''), 'w': round(max(w, 6 if hw in ('footway', 'path', 'cycleway') else w) * S, 1),
+                    'rail': bool(rw), 'foot': hw in ('footway', 'path', 'cycleway', 'pedestrian'),
+                    'pts': [round(v, 1) for c in line.coords for v in c]})
+json.dump(bridges, open(os.path.join(OUT, 'bridges.json'), 'w'))
+print('bridges over water', len(bridges))
 write_tiled(os.path.join(OUT, 'ground.bin'), b'PRG1', ground)
 
 # --- Trees: the city's street trees, plus extra trees in parks and woods -----

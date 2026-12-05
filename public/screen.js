@@ -111,8 +111,8 @@ camera.far = 9000;
 
 // Graphics: High (shadows, sharp, far) or Low (for slower computers).
 const GRAPHICS = {
-  high: { label: 'High', shadows: true, pixelRatio: 2, view: 5800, trees: 2600, fog: [1300, 5600] },
-  low: { label: 'Low', shadows: false, pixelRatio: 1, view: 3600, trees: 1600, fog: [900, 3500] },
+  high: { label: 'High', shadows: true, pixelRatio: 2, view: 5800, trees: 2600, detail: 1100, fog: [1300, 5600] },
+  low: { label: 'Low', shadows: false, pixelRatio: 1, view: 3600, trees: 1600, detail: 0, fog: [900, 3500] },
 };
 function loadGraphics() {
   try {
@@ -133,7 +133,7 @@ function applyGraphics() {
   }
   scene.fog.near = g.fog[0];
   scene.fog.far = g.fog[1];
-  parisWorld.setView(g.view, g.trees);
+  parisWorld.setView(g.view, g.trees, g.detail);
   camera.updateProjectionMatrix();
 }
 function changeGraphics() {

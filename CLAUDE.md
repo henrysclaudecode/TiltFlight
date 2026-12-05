@@ -32,6 +32,10 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   1. download https://download.bbbike.org/osm/bbbike/Paris/Paris.osm.pbf and the terrarium z14 tiles for the box (see bake.py)
   2. `python3 tools/paris/extract.py Paris.osm.pbf paris.pickle` (~5 min), then `python3 tools/paris/bake.py paris.pickle <terrarium dir>` (~1 min)
   Colours were checked against Google Earth; keep water blue.
-- Landmarks (Eiffel, Arc, Notre-Dame, Sacre-Coeur, Louvre pyramid, Tour Montparnasse) are hand-made in public/landmarks.js
+- Landmarks are hand-made in public/landmarks.js: Eiffel, Arc, Notre-Dame, Sacre-Coeur, Louvre pyramids, Tour Montparnasse,
+  Invalides, Pantheon, Opera Garnier, Grand Palais, Sainte-Chapelle, Tour Saint-Jacques, Hotel de Ville, Pompidou, Pont Alexandre III pylons
   (prisms in real metres; collision slabs come from the same shapes). bake.py leaves their OSM buildings out (LANDMARK_IDS).
-- Graphics High/Low (menu): High = sun shadows following the camera (screen.js updateSun), Low = no shadows, shorter view.
+- Bridges: bake.py writes paris/bridges.json, public/bridges.js turns them into solid 3D decks/piers/parapets (drawn with the landmarks).
+- Facades: the wall shader in paris-scene.js paints the Haussmann detail (info attribute = base, windows, wall top).
+  Close-up 3D detail (dormers, chimneys, awnings, lamps, cars, Morris columns, kiosks) is buildDetail() in paris-worker.js, only near the camera on High.
+- Graphics High/Low (menu): High = sun shadows following the camera (screen.js updateSun) + close-up detail + detailed near trees, Low = none of that, shorter view.

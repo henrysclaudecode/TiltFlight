@@ -2,6 +2,7 @@
 // painted canvas textures for the small details (portals, rose windows, sculpture, lattice).
 import * as THREE from 'three';
 import { landmarkParts } from './landmarks.js';
+import { bridgeParts } from './bridges.js';
 
 const STONE = '#d9cfb7';
 const WHITE = '#f2eee6';
@@ -91,6 +92,12 @@ function textures() {
     }),
     antenna: canvasTexture(16, 64, (g, w, h) => { g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, w, h); g.fillStyle = '#c8392e'; g.fillRect(0, 0, w, h / 2); }),
     stone: canvasTexture(256, 256, (g, w, h) => { g.fillStyle = STONE; g.fillRect(0, 0, w, h); blocks(g, w, h, 8, 4); }),
+    bstone: canvasTexture(256, 256, (g, w, h) => { g.fillStyle = '#c9bfa6'; g.fillRect(0, 0, w, h); blocks(g, w, h, 6, 3, 'rgba(60,50,35,0.16)'); }),
+    railing: canvasTexture(64, 64, (g, n) => {
+      g.clearRect(0, 0, n, n); g.fillStyle = '#fff';
+      g.fillRect(0, 0, n, 7); g.fillRect(0, n - 7, n, 7);
+      for (let x = 2; x < n; x += 10) g.fillRect(x, 0, 3, n);
+    }),
     white: canvasTexture(256, 256, (g, w, h) => { g.fillStyle = WHITE; g.fillRect(0, 0, w, h); blocks(g, w, h, 8, 4, 'rgba(90,85,70,0.08)'); }),
     // Arc de Triomphe: coffered vaults, the frieze, the attic's shields, the sculpture
     coffer: canvasTexture(128, 128, (g, n) => {
@@ -241,6 +248,94 @@ function textures() {
       g.fillStyle = '#dcd7cb'; g.fillRect(0, h * 0.04, w, h * 0.02); g.fillRect(0, h * 0.27, w, h * 0.015);
       g.fillStyle = '#e4dfd4'; g.fillRect(0, 0, w * 0.1, h); g.fillRect(w * 0.9, 0, w * 0.1, h);
     }),
+    // classical stone: tall windows between pilasters, a cornice line (one 6 m bay x 30 m)
+    classicWall: canvasTexture(128, 512, (g, w, h) => {
+      g.fillStyle = STONE; g.fillRect(0, 0, w, h); blocks(g, w, h, 40, 2, 'rgba(70,55,35,0.08)');
+      const y = (m) => h * (1 - m / 30);
+      for (const [y0, y1] of [[1.5, 6], [8, 14.5], [17, 22]]) { fillPath(g, roundPath, [w * 0.5, y(y0), w * 0.36, y(y0) - y(y1)], '#5b5d60'); g.fillStyle = '#ece5d2'; g.fillRect(w * 0.29, y(y0), w * 0.42, 4); }
+      g.fillStyle = '#e8e0cb'; g.fillRect(0, 0, w * 0.1, h); g.fillRect(w * 0.9, 0, w * 0.1, h);
+      band(g, w, y(26.5), y(25) - y(26.5), '#c9bea5'); band(g, w, y(7.3), 5, '#c9bea5'); band(g, w, y(1), h - y(1), '#c8bda4');
+    }),
+    blindWall: canvasTexture(128, 256, (g, w, h) => {
+      g.fillStyle = STONE; g.fillRect(0, 0, w, h); blocks(g, w, h, 20, 2, 'rgba(70,55,35,0.09)');
+      band(g, w, h * 0.06, h * 0.05, '#c9bea5'); band(g, w, h * 0.55, 6, '#d2c8b0'); band(g, w, h * 0.92, h * 0.08, '#c8bda4');
+      g.fillStyle = '#c9bfa6'; g.fillRect(w * 0.42, h * 0.62, w * 0.16, h * 0.2);
+    }),
+    pediment: canvasTexture(256, 64, (g, w, h, rnd) => {
+      g.fillStyle = STONE; g.fillRect(0, 0, w, h);
+      figures(g, w * 0.2, w * 0.8, h * 0.95, h * 0.55, rnd, '#e9e1cc', '#a99c80');
+      g.fillStyle = '#c9bea5'; g.fillRect(0, h - 5, w, 5);
+    }),
+    column: canvasTexture(64, 64, (g, w, h) => {
+      const grd = g.createLinearGradient(0, 0, w, 0); grd.addColorStop(0, '#cfc5ab'); grd.addColorStop(0.5, '#ece4cf'); grd.addColorStop(1, '#cfc5ab');
+      g.fillStyle = grd; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(80,65,45,0.18)'; for (let x = 0; x < w; x += 8) g.fillRect(x, 0, 2, h);
+    }),
+    drumWall: canvasTexture(64, 256, (g, w, h) => {
+      g.fillStyle = STONE; g.fillRect(0, 0, w, h);
+      fillPath(g, roundPath, [w * 0.5, h * 0.85, w * 0.5, h * 0.6], '#4f5357');
+      g.fillStyle = '#c9bea5'; g.fillRect(0, h * 0.06, w, h * 0.06); g.fillRect(0, h * 0.88, w, h * 0.04);
+    }),
+    gilt: canvasTexture(64, 256, (g, w, h) => { // the Invalides dome: dark lead with gilded ribs and trophies
+      g.fillStyle = '#3e4347'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#d6aa45'; g.fillRect(0, 0, w * 0.18, h);
+      for (let y = h * 0.15; y < h; y += h * 0.22) { g.beginPath(); g.ellipse(w * 0.58, y, w * 0.16, h * 0.06, 0, 0, Math.PI * 2); g.fill(); }
+    }),
+    copper: canvasTexture(64, 64, (g, w, h, rnd) => { g.fillStyle = '#6fa58f'; g.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(40,90,75,0.25)' : 'rgba(170,210,190,0.25)'; g.fillRect(rnd() * w, rnd() * h, 3, 3); } g.fillStyle = 'rgba(40,80,65,0.35)'; g.fillRect(0, 0, 2, h); }),
+    operaFront: canvasTexture(512, 256, (g, w, h, rnd) => { // Garnier's loggia: arches below, paired columns, gilded busts and attic
+      g.fillStyle = '#d8cdb0'; g.fillRect(0, 0, w, h);
+      for (let k = 0; k < 7; k++) { const x = w * (0.1 + k * 0.1333); fillPath(g, roundPath, [x, h * 0.97, w * 0.075, h * 0.25], '#3c3b3a'); }
+      g.fillStyle = '#c3b694'; g.fillRect(0, h * 0.68, w, h * 0.04);
+      for (let k = 0; k < 8; k++) { const x = w * (0.033 + k * 0.1333); g.fillStyle = '#8a8f7c'; g.fillRect(x - 6, h * 0.24, 5, h * 0.44); g.fillRect(x + 2, h * 0.24, 5, h * 0.44); }
+      for (let k = 0; k < 7; k++) { const x = w * (0.1 + k * 0.1333); fillPath(g, roundPath, [x, h * 0.66, w * 0.07, h * 0.36], '#2f3236'); g.fillStyle = '#d9b04a'; g.beginPath(); g.arc(x, h * 0.2, 5, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = '#c3b694'; g.fillRect(0, h * 0.13, w, h * 0.05);
+      g.fillStyle = '#d9b04a'; g.fillRect(0, h * 0.02, w, h * 0.05);
+      for (const x of [0.01, 0.99]) { g.fillStyle = '#e6dcc0'; g.fillRect(w * x - 22, h * 0.3, 44, h * 0.4); figures(g, w * x - 20, w * x + 20, h * 0.7, h * 0.4, rnd, '#f0e9d6', '#9a8d70'); }
+    }),
+    glassVault: canvasTexture(128, 128, (g, n) => {
+      g.fillStyle = 'rgba(160,190,200,0.55)'; g.fillRect(0, 0, n, n);
+      g.strokeStyle = '#4f6b6a'; g.lineWidth = 2; g.beginPath();
+      for (let i = 0; i <= 8; i++) { g.moveTo((i * n) / 8, 0); g.lineTo((i * n) / 8, n); g.moveTo(0, (i * n) / 8); g.lineTo(n, (i * n) / 8); }
+      g.stroke(); g.lineWidth = 5; g.strokeRect(0, 0, n, n);
+    }),
+    colonnadeWall: canvasTexture(64, 256, (g, w, h) => {
+      g.fillStyle = '#3b3a38'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#585857'; g.fillRect(w * 0.25, h * 0.2, w * 0.5, h * 0.75);
+      const grd = g.createLinearGradient(0, 0, w * 0.22, 0); grd.addColorStop(0, '#cfc5ab'); grd.addColorStop(0.5, '#efe7d2'); grd.addColorStop(1, '#cfc5ab');
+      g.fillStyle = grd; g.fillRect(0, h * 0.08, w * 0.22, h * 0.88);
+      g.fillStyle = STONE; g.fillRect(0, 0, w, h * 0.09); g.fillRect(0, h * 0.96, w, h * 0.04);
+    }),
+    chapelWall: canvasTexture(64, 512, (g, w, h, rnd) => { // stained glass from sill to vault
+      g.fillStyle = '#d8ccb0'; g.fillRect(0, 0, w, h);
+      pointedPath(g, w * 0.5, h * 0.88, w * 0.8, h * 0.8); g.fillStyle = '#2b2d4a'; g.fill();
+      for (let i = 0; i < 260; i++) { g.fillStyle = ['#3d4c9a', '#8e2f37', '#355d8c', '#6b3a7c', '#b08a3a'][Math.floor(rnd() * 5)]; g.fillRect(w * 0.12 + rnd() * w * 0.76, h * 0.14 + rnd() * h * 0.72, 3, 3); }
+      g.fillStyle = '#d8ccb0'; g.fillRect(w * 0.49, h * 0.12, 2, h * 0.76); for (let y = h * 0.2; y < h * 0.86; y += h * 0.07) g.fillRect(w * 0.1, y, w * 0.8, 1.5);
+    }),
+    chapelFront: canvasTexture(256, 512, (g, w, h) => {
+      g.fillStyle = '#d8ccb0'; g.fillRect(0, 0, w, h); blocks(g, w, h, 30, 4, 'rgba(70,55,35,0.08)');
+      fillPath(g, pointedPath, [w * 0.5, h, w * 0.5, h * 0.26], '#4a4038');
+      fillPath(g, pointedPath, [w * 0.5, h * 0.72, w * 0.84, h * 0.06], '#ccbf9f');
+      rose(g, w * 0.5, h * 0.42, w * 0.3);
+    }),
+    gothicPanel: canvasTexture(128, 512, (g, w, h) => {
+      g.fillStyle = '#d3c8ad'; g.fillRect(0, 0, w, h); blocks(g, w, h, 40, 2, 'rgba(70,55,35,0.09)');
+      for (const [y0, hh] of [[0.98, 0.3], [0.62, 0.3], [0.28, 0.24]]) { fillPath(g, pointedPath, [w * 0.3, h * y0, w * 0.26, h * hh], '#615a52'); fillPath(g, pointedPath, [w * 0.7, h * y0, w * 0.26, h * hh], '#615a52'); }
+      fillPath(g, pointedPath, [w * 0.5, h * 0.33, w * 0.2, h * 0.27], '#2d2f33');
+      g.fillStyle = '#bfb393'; g.fillRect(0, h * 0.33, w, 4); g.fillRect(0, h * 0.67, w, 4);
+    }),
+    renWall: canvasTexture(128, 384, (g, w, h) => { // Hotel de Ville: three storeys of tall windows with niches
+      g.fillStyle = '#ddd2b8'; g.fillRect(0, 0, w, h); blocks(g, w, h, 32, 2, 'rgba(70,55,35,0.08)');
+      const y = (m) => h * (1 - m / 24);
+      for (const [y0, y1] of [[1.5, 5.5], [8, 13.5], [15.5, 20]]) { g.fillStyle = '#4f5257'; g.fillRect(w * 0.32, y(y1), w * 0.36, y(y0) - y(y1)); g.fillStyle = '#e8dfc8'; g.fillRect(w * 0.49, y(y1), 3, y(y0) - y(y1)); g.fillRect(w * 0.32, y((y0 + y1) / 2 + 0.8), w * 0.36, 3); }
+      g.fillStyle = '#cfc3a6'; g.fillRect(w * 0.02, y(16), w * 0.12, y(10) - y(16)); g.fillRect(w * 0.86, y(16), w * 0.12, y(10) - y(16));
+      band(g, w, y(7.2), 5, '#c8bc9f'); band(g, w, y(14.6), 5, '#c8bc9f'); band(g, w, 0, y(21.5), '#c8bc9f');
+    }),
+    slate: canvasTexture(64, 64, (g, w, h) => { g.fillStyle = '#4c5359'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(25,30,34,0.35)'; for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 1); g.fillStyle = 'rgba(120,130,138,0.2)'; g.fillRect(0, 0, 2, h); }),
+    clock: canvasTexture(64, 64, (g, w, h) => { g.fillStyle = STONE; g.fillRect(0, 0, w, h); g.fillStyle = '#f4f1e8'; g.beginPath(); g.arc(w / 2, h * 0.45, w * 0.3, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#1e1e1e'; g.lineWidth = 2; g.stroke(); g.beginPath(); g.moveTo(w / 2, h * 0.45); g.lineTo(w / 2, h * 0.25); g.moveTo(w / 2, h * 0.45); g.lineTo(w * 0.63, h * 0.5); g.stroke(); g.fillStyle = '#d6aa45'; g.fillRect(0, h * 0.85, w, h * 0.06); }),
+    pompidou: canvasTexture(128, 128, (g, w, h) => { // glass floors behind the cage, cross-braces
+      g.fillStyle = '#5e6a72'; g.fillRect(0, 0, w, h); g.fillStyle = '#7d8a92'; g.fillRect(0, 0, w, h * 0.35);
+      g.fillStyle = '#e7e8e6'; g.fillRect(0, 0, w, 4); g.fillRect(0, 0, 4, h);
+      g.strokeStyle = '#d9dad8'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke();
+    }),
     // the pyramid's glass: a diamond grid of steel
     pyr: canvasTexture(512, 512, (g, n) => {
       g.fillStyle = 'rgba(175,200,210,0.32)'; g.fillRect(0, 0, n, n);
@@ -301,6 +396,35 @@ function materials(S) {
     scBell: { mat: L({ map: T.scBell }), mode: 'fit' },
     pyr: { mat: new THREE.MeshPhongMaterial({ map: T.pyr, specular: 0xffffff, shininess: 100, transparent: true, side: THREE.DoubleSide, depthWrite: false }), mode: 'fit', noShadow: true },
     pyrSmall: { mat: null, mode: 'fit', noShadow: true },
+    bstone: { mat: L({ map: T.bstone }), mode: 'tile', u: 6 },
+    asphalt: { mat: L({ color: 0x5d5c5e }), mode: 'tile', u: 8 },
+    planks: { mat: L({ color: 0x8a7558 }), mode: 'tile', u: 8 },
+    ballast: { mat: L({ color: 0x6d655c }), mode: 'tile', u: 8 },
+    railing: { mat: L({ color: 0x3f4447, map: T.railing, alphaTest: 0.4, side: THREE.DoubleSide }), mode: 'tile', u: 1.6 },
+    classicWall: { mat: L({ map: T.classicWall }), mode: 'rel', u: 6, v: 30 },
+    blindWall: { mat: L({ map: T.blindWall }), mode: 'rel', u: 8, v: 26 },
+    pediment: { mat: L({ map: T.pediment }), mode: 'fit' },
+    column: { mat: L({ map: T.column }), mode: 'tile', u: 4 },
+    drumWall: { mat: L({ map: T.drumWall }), mode: 'rel', u: 5, v: 14 },
+    gilt: { mat: new THREE.MeshPhongMaterial({ map: T.gilt, specular: 0x887755, shininess: 40 }), mode: 'rel', u: 5.5, v: 23 },
+    gold: { mat: new THREE.MeshPhongMaterial({ color: 0xd9ab45, specular: 0xffe0a0, shininess: 70 }), mode: 'tile', u: 8 },
+    copper: { mat: L({ map: T.copper }), mode: 'tile', u: 6 },
+    operaFront: { mat: L({ map: T.operaFront }), mode: 'fit' },
+    glassVault: { mat: new THREE.MeshPhongMaterial({ map: T.glassVault, specular: 0xffffff, shininess: 90, transparent: true, side: THREE.DoubleSide, depthWrite: false }), mode: 'tile', u: 6, noShadow: true },
+    colonnadeWall: { mat: L({ map: T.colonnadeWall }), mode: 'rel', u: 5, v: 22 },
+    chapelWall: { mat: L({ map: T.chapelWall }), mode: 'rel', u: 4.5, v: 37 },
+    chapelFront: { mat: L({ map: T.chapelFront }), mode: 'fit' },
+    gothicPanel: { mat: L({ map: T.gothicPanel }), mode: 'rel', u: 5.5, v: 51 },
+    renWall: { mat: L({ map: T.renWall }), mode: 'rel', u: 6, v: 24 },
+    slate: { mat: L({ map: T.slate }), mode: 'tile', u: 3 },
+    clock: { mat: L({ map: T.clock }), mode: 'fit' },
+    pompidou: { mat: L({ map: T.pompidou }), mode: 'rel', u: 12.75, v: 7 },
+    whiteSteel: { mat: L({ color: 0xeceeec }), mode: 'tile', u: 8 },
+    pipeBlue: { mat: L({ color: 0x2f62b5 }), mode: 'tile', u: 8 },
+    pipeGreen: { mat: L({ color: 0x3f9a4c }), mode: 'tile', u: 8 },
+    pipeYellow: { mat: L({ color: 0xe7c43a }), mode: 'tile', u: 8 },
+    pipeRed: { mat: L({ color: 0xc8352c }), mode: 'tile', u: 8 },
+    tube: { mat: new THREE.MeshPhongMaterial({ color: 0x9fb4bd, specular: 0xffffff, shininess: 80, transparent: true, opacity: 0.55, depthWrite: false }), mode: 'tile', u: 8, noShadow: true },
     tower: { mat: new THREE.MeshPhongMaterial({ map: T.tower, specular: 0x8899aa, shininess: 60 }), mode: 'rel', u: 3, v: 3.6 },
     towerTop: { mat: new THREE.MeshPhongMaterial({ map: T.towerTop, specular: 0x8899aa, shininess: 60 }), mode: 'rel', u: 3, v: 4.3 },
   };
@@ -325,7 +449,7 @@ export function createLandmarks(paris, groundAt) {
     for (const [p, uv] of [[p0, uv0], [p1, uv1], [p2, uv2]]) { B.pos.push(p.x, p.y, p.z); B.nor.push(n.x, n.y, n.z); B.uv.push(uv[0], uv[1]); }
   };
   const V = (q) => new THREE.Vector3(q[0], q[2], q[1]);
-  for (const p of landmarkParts(paris.meta, groundAt)) {
+  for (const p of [...landmarkParts(paris.meta, groundAt), ...bridgeParts(paris)]) {
     const m = p.bot.length;
     const centre = new THREE.Vector3();
     p.bot.concat(p.top).forEach((q) => centre.add(V(q)));
