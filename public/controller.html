@@ -57,6 +57,15 @@
   <section id="screen-flight" class="screen">
     <button id="escape-btn" class="small-btn">Escape</button>
     <button id="recenter-btn" class="small-btn">Recenter</button>
+    <div id="throttle" class="throttle" aria-label="Speed">
+      <span class="throttle-label">SPEED</span>
+      <div class="throttle-track" id="throttle-track">
+        <i style="bottom:33.3%"></i><i style="bottom:66.6%"></i>
+        <div class="throttle-fill" id="throttle-fill"></div>
+        <div class="throttle-knob" id="throttle-knob"></div>
+      </div>
+      <span class="throttle-value" id="throttle-value">180</span>
+    </div>
     <div class="tilt-view" aria-hidden="true">
       <div class="horizon" id="horizon"><div class="sky"></div><div class="ground"></div></div>
       <div class="reticle"></div>

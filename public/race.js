@@ -37,7 +37,8 @@ export function wrapAngle(a) {
 
 // ---------------------------------------------------------------------------
 // Physics shared by every plane. p: { pos, vel, push, yaw, pitch, roll, speed,
-// boost, boostLocked, boosting }. c: { roll, pitch (targets, radians), assisted, boost }.
+// boost, boostLocked, boosting }. c: { roll, pitch (targets, radians), assisted, boost,
+// cruise?, boostSpeed? (Free Flight throttle; default CRUISE_SPEED / BOOST_SPEED) }.
 // ---------------------------------------------------------------------------
 export function stepPlane(p, c, dt, ceiling) {
   let pitchTarget = c.pitch;
@@ -63,7 +64,7 @@ export function stepPlane(p, c, dt, ceiling) {
     p.boost = Math.min(1, p.boost + dt / BOOST_REFILL);
     if (p.boostLocked && p.boost >= BOOST_UNLOCK) p.boostLocked = false;
   }
-  const targetSpeed = wantsBoost ? BOOST_SPEED : CRUISE_SPEED;
+  const targetSpeed = wantsBoost ? (c.boostSpeed || BOOST_SPEED) : (c.cruise || CRUISE_SPEED);
   p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-(wantsBoost ? 2.5 : 1.2) * dt));
 
   // Move: forward at speed, plus whatever shove a bump gave.

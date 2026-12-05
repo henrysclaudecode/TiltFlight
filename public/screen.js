@@ -166,7 +166,7 @@ const rand99 = seededRandom(99);
 const parisWorld = await createParis(scene, renderer, { radius: PLANE_RADIUS });
 const PARIS = parisWorld.meta;
 const PARIS_CEILING = PARIS.ceiling;          // above the Eiffel Tower's tip
-const PARIS_BOUNDARY = 150 * PARIS.scale;     // past the Peripherique by this much, the plane turns back
+const PARIS_BOUNDARY = PARIS.band;            // where the buildings beyond the Peripherique end, the plane turns back
 const PARIS_SPAWN = (() => {
   const [fx, fz] = PARIS.spawn.from; const [tx, tz] = PARIS.spawn.to;
   return { x: fx, y: parisWorld.terrainAt(fx, fz) + PARIS.spawn.y, z: fz, yaw: Math.atan2(-(tx - fx), -(tz - fz)) };
@@ -317,7 +317,11 @@ const flight = {
   notice: null,
 };
 
-const input = { roll: 0, pitch: 0, boost: false };
+const input = { roll: 0, pitch: 0, boost: false, throttle: 0 };
+// Free Flight throttle (phone slider): cruise 50-95 m/s, boost stays 70% above it.
+const THROTTLE_MIN = CRUISE_SPEED;
+const THROTTLE_MAX = 95;
+const freeCruise = () => THROTTLE_MIN + (THROTTLE_MAX - THROTTLE_MIN) * input.throttle;
 const prevPos = new THREE.Vector3();
 
 function resetFlight(spawn = PARIS_SPAWN) {
@@ -325,11 +329,12 @@ function resetFlight(spawn = PARIS_SPAWN) {
   flight.yaw = spawn.yaw;
   flight.pitch = 0;
   flight.roll = 0;
-  flight.speed = CRUISE_SPEED;
+  flight.speed = gameMode === 'free' ? freeCruise() : CRUISE_SPEED;
   flight.boost = 1;
   flight.boostLocked = false;
   flight.boosting = false;
   flight.time = 0;
+  flight.topCruise = 0;
   flight.push.set(0, 0, 0);
   flight.vel.set(0, 0, 0);
   input.roll = input.pitch = 0;
@@ -386,7 +391,9 @@ function stepFlight(dt) {
   if (flight.pos.y >= ceiling - 4) flight.notice = { text: 'Max altitude', info: false };
 
   prevPos.copy(flight.pos);
-  stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost }, dt, ceiling);
+  const cruise = gameMode === 'free' ? freeCruise() : CRUISE_SPEED;
+  if (gameMode === 'free') flight.topCruise = Math.max(flight.topCruise || 0, cruise);
+  stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost, cruise, boostSpeed: cruise * 1.7 }, dt, ceiling);
   if (onCourse()) checkRing(prevPos, flight.pos);
   if (state !== 'flight') return; // finished through the gate
 
@@ -632,10 +639,10 @@ const loadRecords = () => loadList(RECORDS_KEY);
 const loadTrial = (id) => loadList(trialKey(id));
 
 // Free flight: longest first. Time trial: fastest first. Top 10 kept.
-function saveTo(key, t, longestFirst) {
+function saveTo(key, t, longestFirst, extra = {}) {
   const list = loadList(key);
   const isBest = !list.length || (longestFirst ? t > list[0].t : t < list[0].t);
-  list.push({ t, date: new Date().toISOString() });
+  list.push({ t, date: new Date().toISOString(), ...extra });
   list.sort((a, b) => (longestFirst ? b.t - a.t : a.t - b.t));
   try {
     localStorage.setItem(key, JSON.stringify(list.slice(0, 10)));
@@ -843,7 +850,7 @@ function renderRecords() {
     if (i === 0) li.className = 'top';
     const date = new Date(r.date);
     li.innerHTML = `<span class="rank">${i + 1}.</span><span class="time">${formatTime(r.t)}</span>`
-      + `<span class="date">${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`;
+      + `<span class="date">${r.top ? `top ${r.top} km/h · ` : ''}${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>`;
     list.appendChild(li);
   });
 }
@@ -1018,7 +1025,7 @@ function endRun(crashed) {
   } else if (gameMode === 'trial') {
     lastRun = { time: flight.time, crashed, finished: false, best: false, rewinds };
   } else {
-    lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true), rewinds: 0 };
+    lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6) }), rewinds: 0 };
   }
   overIndex = 0;
 }
@@ -1375,6 +1382,7 @@ socket.on('input', (data) => {
   input.roll = Number(data[0]) || 0;
   input.pitch = Number(data[1]) || 0;
   input.boost = !!data[2];
+  input.throttle = Math.min(1, Math.max(0, Number(data[3]) || 0));
 });
 socket.on('disconnect', () => onControllerStatus(false));
 

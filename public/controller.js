@@ -12,6 +12,11 @@
   let latestUp = null;        // latest "up" direction in the phone's own axes
   let calib = null;           // { angle, a, e }: the "level" grip and the screen direction locked with it
   let boosting = false;
+  // Free Flight throttle 0..1 (cruise 50-95 m/s on the screen). Sticky, remembered on this phone.
+  const THROTTLE_KEY = 'tiltflight.throttle.v1';
+  let throttle = 0;
+  try { throttle = Math.min(1, Math.max(0, Number(localStorage.getItem(THROTTLE_KEY)) || 0)); } catch (_) { /* storage blocked */ }
+  let layoutAngle = 0; // the page's CSS rotation (layout lock), for reading the slider
   let lastSend = 0;
   let wakeLock = null;
 
@@ -96,6 +101,7 @@
     document.body.classList.toggle('locked', active);
     let r = active ? ((calib.angle - screenAngle()) % 360 + 540) % 360 - 180 : 0;
     if (r === -180) r = 180;
+    layoutAngle = r;
     if (!r) {
       app.style.cssText = '';
       return;
@@ -109,7 +115,7 @@
       + `right:auto;bottom:auto;transform:rotate(${r}deg);`;
   }
   let lastRotate = -1e9; // when the page last auto-rotated (or resized)
-  const relayout = () => { lastRotate = performance.now(); applyLayoutLock(); setTimeout(applyLayoutLock, 250); };
+  const relayout = () => { lastRotate = performance.now(); applyLayoutLock(); setTimeout(() => { applyLayoutLock(); drawThrottle(); }, 250); };
   window.addEventListener('resize', relayout);
   window.addEventListener('orientationchange', relayout);
   if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', relayout);
@@ -121,7 +127,7 @@
     if (!socket || !socket.connected || !FLYING_MODES.includes(mode)) return;
     if (!force && now - lastSend < SEND_INTERVAL_MS) return;
     lastSend = now;
-    socket.volatile.emit('input', [Math.round(roll * 10) / 10, Math.round(pitch * 10) / 10, boosting ? 1 : 0]);
+    socket.volatile.emit('input', [Math.round(roll * 10) / 10, Math.round(pitch * 10) / 10, boosting ? 1 : 0, Math.round(throttle * 100) / 100]);
   }
 
   function updateHorizon(roll, pitch) {
@@ -156,6 +162,7 @@
     $('screen-flight').classList.toggle('trial', m === 'trial');
     if (m === 'menu' || m === 'center' || m === 'wait') show(m);
     if (FLYING_MODES.includes(m)) show('flight');
+    if (m === 'flight') requestAnimationFrame(drawThrottle);
     if (m === 'wait') $('wait-text').textContent = 'Get ready…';
     applyLayoutLock();
   }
@@ -206,6 +213,52 @@
     recenter();
     flash('Recentered');
   });
+
+  // Throttle slider: only a drag that starts on it moves it; light notches at the
+  // four marked speeds (a short buzz when you cross one).
+  const NOTCHES = [0, 1 / 3, 2 / 3, 1];
+  function drawThrottle() {
+    const track = $('throttle-track');
+    const knobH = $('throttle-knob').offsetHeight || 36;
+    const room = Math.max(0, track.clientHeight - knobH);
+    $('throttle-knob').style.bottom = `${throttle * room}px`;
+    $('throttle-fill').style.height = `${throttle * room + knobH / 2}px`;
+    $('throttle-value').textContent = Math.round((50 + 45 * throttle) * 3.6);
+  }
+  function setThrottle(v) {
+    let t = Math.min(1, Math.max(0, v));
+    for (const n of NOTCHES) if (Math.abs(t - n) < 0.035) t = n; // notches catch
+    const crossed = NOTCHES.some((n) => (throttle - n) * (t - n) < 0 || (t === n && throttle !== n));
+    if (crossed && navigator.vibrate) navigator.vibrate(12);
+    throttle = t;
+    drawThrottle();
+    try { localStorage.setItem(THROTTLE_KEY, String(throttle)); } catch (_) { /* storage blocked */ }
+  }
+  (function throttleDrag() {
+    const el = $('throttle');
+    const track = $('throttle-track');
+    let active = null;
+    const read = (e) => {
+      // Pointer position along the track, undoing the page's rotation.
+      const rect = track.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2; const cy = rect.top + rect.height / 2;
+      const a = (-layoutAngle * Math.PI) / 180;
+      const dx = e.clientX - cx; const dy = e.clientY - cy;
+      const ly = dx * Math.sin(a) + dy * Math.cos(a);
+      const len = track.clientHeight - ($('throttle-knob').offsetHeight || 36);
+      setThrottle(0.5 - ly / Math.max(1, len));
+    };
+    el.addEventListener('pointerdown', (e) => {
+      active = e.pointerId; el.classList.add('dragging');
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* fine */ }
+      read(e); e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => { if (e.pointerId === active) read(e); });
+    const end = (e) => { if (e.pointerId === active) { active = null; el.classList.remove('dragging'); } };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+  })();
 
   function setBoost(on) {
     if (!on && boostHeldThroughRotate) { boostHeldThroughRotate = false; clearTimeout(boostSafety); }
