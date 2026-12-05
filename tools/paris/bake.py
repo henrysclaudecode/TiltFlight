@@ -10,7 +10,7 @@ from PIL import Image
 from shapely.geometry import Polygon, MultiPolygon, LineString, Point, box
 from shapely.validation import make_valid
 from shapely.strtree import STRtree
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, grey_opening
 
 S = 2.25                       # game metres per real metre
 LON0, LAT0 = 2.3375, 48.859    # map centre
@@ -114,6 +114,9 @@ x0 = np.clip(np.floor(PX).astype(int), 0, mosaic.shape[1] - 2); y0 = np.clip(np.
 fx = PX - x0; fy = PY - y0
 H = (mosaic[y0, x0] * (1 - fx) * (1 - fy) + mosaic[y0, x0 + 1] * fx * (1 - fy)
      + mosaic[y0 + 1, x0] * (1 - fx) * fy + mosaic[y0 + 1, x0 + 1] * fx * fy)
+# the elevation tiles include big buildings (Montparnasse, the Front de Seine towers): an opening
+# removes bumps narrower than ~200 m (real) and keeps the hills (Montmartre, Belleville)
+H = grey_opening(H, size=(11, 11))
 H = gaussian_filter(H, 2.5)
 inside = np.array([[outside_by(x, z) < 0 for x in gx] for z in gz])
 river = float(np.percentile(H[inside], 2))
@@ -612,6 +615,46 @@ for t, pts in data['lines']:
                     'rail': bool(rw), 'foot': hw in ('footway', 'path', 'cycleway', 'pedestrian'),
                     'pts': [round(v, 1) for c in line.coords for v in c]})
 json.dump(bridges, open(os.path.join(OUT, 'bridges.json'), 'w'))
+
+# --- Boats moored along the Seine's quays (public/boats.js draws them): barges, tour boats, houseboats
+BOAT = {0: (38.5, 5.1), 1: (50.0, 9.0), 2: (22.0, 4.6)}  # barge, tour boat, houseboat: length, beam (real m)
+blines = [LineString([(b['pts'][i], b['pts'][i + 1]) for i in range(0, len(b['pts']), 2)]) for b in bridges]
+btree = STRtree(blines)
+boats, placed = [], []
+# keep the low stretch of the Seine Islands course clear (under the Pont Marie and on to the Pont de Sully)
+BOAT_CLEAR = [proj(2.35642, 48.85343), proj(2.35829, 48.85217), proj(2.35904, 48.85190), proj(2.35976, 48.85160)]
+for p in waters:
+    if p.area < 200000:
+        continue
+    inner = p.buffer(-0.6 * S)
+    for ring in [p.exterior] + list(p.interiors):
+        L = ring.length; d = 0.0
+        while d < L:
+            d += 62 * S
+            h = hrand(round(d), round(L), 'boat')
+            if h > 0.5:
+                continue
+            kind = 0 if h < 0.25 else (1 if h < 0.37 else 2)
+            bl, bb = BOAT[kind]
+            a0 = ring.interpolate(d); a1 = ring.interpolate(min(L, d + 2 * S))
+            tx_, tz_ = a1.x - a0.x, a1.y - a0.y; tl = math.hypot(tx_, tz_) or 1; tx_, tz_ = tx_ / tl, tz_ / tl
+            nx_, nz_ = -tz_, tx_
+            if not p.contains(Point(a0.x + nx_ * 3 * S, a0.y + nz_ * 3 * S)):
+                nx_, nz_ = -nx_, -nz_
+            off = (bb / 2 + 0.8) * S
+            cx_, cz_ = a0.x + nx_ * off, a0.y + nz_ * off
+            hl, hw = bl / 2 * S, bb / 2 * S
+            rect = Polygon([(cx_ + tx_ * u * hl + nx_ * v * hw, cz_ + tz_ * u * hl + nz_ * v * hw) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            if not inner.contains(rect):
+                continue
+            if any(blines[i].distance(rect) < 14 * S for i in btree.query(rect.buffer(14 * S))):
+                continue
+            if any(q.distance(rect) < 2 * S for q in placed) or any(math.hypot(cx_ - qx, cz_ - qz) < 40 * S for qx, qz in BOAT_CLEAR):
+                continue
+            placed.append(rect)
+            boats.append([round(cx_, 1), round(cz_, 1), round(math.atan2(tz_, tx_), 3), kind])
+json.dump(boats, open(os.path.join(OUT, 'boats.json'), 'w'))
+print('boats moored', len(boats))
 print('bridges over water', len(bridges))
 write_tiled(os.path.join(OUT, 'ground.bin'), b'PRG1', ground)
 

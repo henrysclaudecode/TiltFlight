@@ -8,6 +8,7 @@
 
 import { landmarkParts, landmarkSolids } from './landmarks.js';
 import { bridgeParts } from './bridges.js';
+import { boatParts } from './boats.js';
 
 export const SHAPE = { FLAT: 0, MANSARD: 1, DOME: 2, PYRAMID: 3 };
 const Q = 0.5;
@@ -104,8 +105,118 @@ export function parseTerrain(buf) {
   return { nx, nz, x0, z0, ts, h };
 }
 
-// Ground height (game metres) at a point, bilinear.
+// Ground height (game metres) at a point. With the water mask (loadParis attaches it), the river
+// edge is a sharp drop at the quay: land points ignore the river's grid corners and water points
+// sit at the water level, instead of a 40 m slope from the quay down to the water.
 export function terrainAt(t, x, z) {
+  const w = t.water;
+  if (!w) return gridAt(t, x, z);
+  const m = w.at(x, z);
+  if (m < 0) return gridAt(t, x, z);
+  const i = Math.min(t.nx - 2, Math.max(0, Math.floor((x - t.x0) / t.ts)));
+  const j = Math.min(t.nz - 2, Math.max(0, Math.floor((z - t.z0) / t.ts)));
+  const u = Math.min(1, Math.max(0, (x - t.x0) / t.ts - i)); const v = Math.min(1, Math.max(0, (z - t.z0) / t.ts - j));
+  let wl = Infinity; let sum = 0; let acc = 0; let hi = -Infinity;
+  for (let c = 0; c < 4; c++) {
+    const ci = i + (c & 1); const cj = j + (c >> 1);
+    const h = t.h[cj * t.nx + ci] / 10;
+    const wet = w.at(t.x0 + ci * t.ts, t.z0 + cj * t.ts) === 1;
+    if (wet) { wl = Math.min(wl, h); continue; }
+    const wt = ((c & 1) ? u : 1 - u) * ((c >> 1) ? v : 1 - v);
+    sum += wt; acc += wt * h; hi = Math.max(hi, h);
+  }
+  if (m === 1) return wl < Infinity ? wl : gridAt(t, x, z);
+  if (sum > 1e-6) return acc / sum;
+  return hi > -Infinity ? hi : gridAt(t, x, z);
+}
+
+// Water mask: 1 water, 0 land, -1 no water in that tile. 2.5 m cells, built per tile on first use.
+export function makeWater(ground) {
+  const TILE = 1000; const CELL = 2.5; const G = TILE / CELL;
+  const cache = new Map();
+  const rings = (tile) => { const out = []; forEachGround(ground, tile, (f) => { if (!f.line && f.code === 1) out.push(f.rings); }); return out; };
+  function mask(tile) {
+    let m = cache.get(tile);
+    if (m !== undefined) return m;
+    const feats = rings(tile);
+    if (!feats.length) { cache.set(tile, null); return null; }
+    const ox = ground.gx + (tile % ground.tx) * TILE; const oz = ground.gz + Math.floor(tile / ground.tx) * TILE;
+    m = new Uint8Array(G * G);
+    const xs = [];
+    for (const rs of feats) {
+      for (let j = 0; j < G; j++) {
+        const z = oz + (j + 0.5) * CELL; xs.length = 0;
+        for (const r of rs) {
+          for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) {
+            const za = r[a + 1]; const zb = r[b + 1];
+            if ((za > z) !== (zb > z)) xs.push(r[a] + ((r[b] - r[a]) * (z - za)) / (zb - za));
+          }
+        }
+        if (xs.length < 2) continue;
+        xs.sort((p, q) => p - q);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          const i0 = Math.max(0, Math.ceil((xs[k] - ox) / CELL - 0.5)); const i1 = Math.min(G - 1, Math.floor((xs[k + 1] - ox) / CELL - 0.5));
+          for (let i = i0; i <= i1; i++) m[j * G + i] = 1;
+        }
+      }
+    }
+    let wetCells = 0; for (let q = 0; q < m.length; q++) wetCells += m[q];
+    if (!wetCells) m = null; // the water's outline only passes near this tile
+    else m.wet = wetCells;
+    cache.set(tile, m);
+    return m;
+  }
+  const tileOf = (x, z) => {
+    const ti = Math.floor((x - ground.gx) / TILE); const tj = Math.floor((z - ground.gz) / TILE);
+    return ti < 0 || tj < 0 || ti >= ground.tx || tj >= ground.tz ? -1 : tj * ground.tx + ti;
+  };
+  // the river's edges near a point, for snapping the terrain mesh and building the quay walls
+  const segCache = new Map();
+  function segments(tile) {
+    let s = segCache.get(tile);
+    if (s) return s;
+    s = [];
+    for (const rs of rings(tile)) for (const r of rs) for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) s.push(r[b], r[b + 1], r[a], r[a + 1]);
+    segCache.set(tile, s);
+    return s;
+  }
+  return {
+    at(x, z) {
+      const tile = tileOf(x, z); if (tile < 0) return -1;
+      const m = mask(tile); if (!m) return -1;
+      const ox = ground.gx + (tile % ground.tx) * TILE; const oz = ground.gz + Math.floor(tile / ground.tx) * TILE;
+      const i = Math.min(G - 1, Math.floor((x - ox) / CELL)); const j = Math.min(G - 1, Math.floor((z - oz) / CELL));
+      return m[j * G + i];
+    },
+    hasWater: (tile) => !!mask(tile),
+    // river or canal water (not a fountain or a pond): the tiles that get quays and a fine ground mesh
+    hasRiver(tile) {
+      const m = mask(tile); if (!m || m.wet < 1500) return false;
+      let big = false;
+      for (const rs of rings(tile)) {
+        const r = rs[0]; let x0 = Infinity; let x1 = -Infinity; let z0 = Infinity; let z1 = -Infinity;
+        for (let a = 0; a < r.length; a += 2) { x0 = Math.min(x0, r[a]); x1 = Math.max(x1, r[a]); z0 = Math.min(z0, r[a + 1]); z1 = Math.max(z1, r[a + 1]); }
+        if (Math.hypot(x1 - x0, z1 - z0) > 400) { big = true; break; }
+      }
+      return big;
+    },
+    segments,
+    nearestEdge(x, z, maxD) {
+      const tile = tileOf(x, z); if (tile < 0 || !mask(tile)) return null;
+      const s = segments(tile); let best = null; let bd = maxD;
+      for (let k = 0; k < s.length; k += 4) {
+        const ax = s[k]; const az = s[k + 1]; const dx = s[k + 2] - ax; const dz = s[k + 3] - az;
+        if (Math.min(ax, ax + dx) > x + bd || Math.max(ax, ax + dx) < x - bd || Math.min(az, az + dz) > z + bd || Math.max(az, az + dz) < z - bd) continue;
+        const L2 = dx * dx + dz * dz || 1; const tt = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+        const px = ax + dx * tt; const pz = az + dz * tt; const d = Math.hypot(px - x, pz - z);
+        if (d < bd) { bd = d; best = { x: px, z: pz, d }; }
+      }
+      return best;
+    },
+  };
+}
+
+function gridAt(t, x, z) {
   const fi = (x - t.x0) / t.ts;
   const fj = (z - t.z0) / t.ts;
   const i = Math.min(t.nx - 2, Math.max(0, Math.floor(fi)));
@@ -130,16 +241,20 @@ export function outsidePeri(meta, x, z) {
 
 // Load everything (browser: fetch; Node: pass a reader returning ArrayBuffers).
 export async function loadParis(read = async (name) => (await fetch(`/paris/${name}`)).arrayBuffer()) {
-  const [cityBuf, groundBuf, treesBuf, terrainBuf, metaBuf, bridgesBuf] = await Promise.all(
-    ['city.bin', 'ground.bin', 'trees.bin', 'terrain.bin', 'meta.json', 'bridges.json'].map((n) => read(n)),
+  const [cityBuf, groundBuf, treesBuf, terrainBuf, metaBuf, bridgesBuf, boatsBuf] = await Promise.all(
+    ['city.bin', 'ground.bin', 'trees.bin', 'terrain.bin', 'meta.json', 'bridges.json', 'boats.json'].map((n) => read(n).catch(() => null)),
   );
+  const ground = parseTiled(groundBuf);
+  const terrain = parseTerrain(terrainBuf);
+  terrain.water = makeWater(ground);
   return {
     city: parseTiled(cityBuf),
-    ground: parseTiled(groundBuf),
+    ground,
     trees: parseTiled(treesBuf),
-    terrain: parseTerrain(terrainBuf),
+    terrain,
     meta: JSON.parse(new TextDecoder().decode(metaBuf)),
     bridges: JSON.parse(new TextDecoder().decode(bridgesBuf)),
+    boats: boatsBuf ? JSON.parse(new TextDecoder().decode(boatsBuf)) : [],
   };
 }
 
@@ -194,7 +309,7 @@ export function makeParisHitTest(paris, radius) {
     solids.push({ rings: b.rings, bottom: b.min > 0 ? b.base + b.min : -1e9, top: b.base + b.top + roof, wallTop: b.base + b.top, minX, maxX, minZ, maxZ });
   });
   // the hand-made landmarks (landmarks.js)
-  const parts = [...landmarkParts(paris.meta, (x, z) => terrainAt(paris.terrain, x, z)), ...bridgeParts(paris)];
+  const parts = [...landmarkParts(paris.meta, (x, z) => terrainAt(paris.terrain, x, z)), ...bridgeParts(paris), ...boatParts(paris)];
   for (const s of landmarkSolids(parts)) {
     let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
     for (let i = 0; i < s.ring.length; i += 2) {
@@ -242,6 +357,9 @@ export function makeParisHitTest(paris, radius) {
   });
   const test = (p) => {
     if (p.y < terrainAt(paris.terrain, p.x, p.z) + 1.6) return true; // the ground
+    // the quay walls: the ground a wingspan away (the river edge is a sheer drop)
+    const r = radius * 0.8;
+    if (p.y < Math.max(terrainAt(paris.terrain, p.x + r, p.z), terrainAt(paris.terrain, p.x - r, p.z), terrainAt(paris.terrain, p.x, p.z + r), terrainAt(paris.terrain, p.x, p.z - r)) + 0.5) return true;
     const list = grid.get(Math.floor(p.x / CELL) * 100000 + Math.floor(p.z / CELL));
     if (!list) return false;
     for (const idx of list) {

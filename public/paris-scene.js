@@ -69,26 +69,34 @@ export async function createParis(scene, renderer, { radius }) {
           // a Haussmann front: rusticated shops, tall windows in stone surrounds,
           // iron balconies on the 2nd and top floors, the cornice under the roof
           float S = ${S.toFixed(3)};
-          float F = 3.1 * S;
+          // each building its own proportions: 7 variants from its base and wall top
+          // (the same formula as paris-worker.js bayOf, so the dormers line up)
+          float vk = mod(floor(vInfo.x * 4.0 + 0.5) * 3.0 + floor(vInfo.z * 4.0 + 0.5) * 5.0, 7.0);
+          float bw = vk < 0.5 ? 2.8 : vk < 1.5 ? 3.2 : vk < 2.5 ? 2.9 : vk < 3.5 ? 3.4 : vk < 4.5 ? 3.0 : vk < 5.5 ? 3.1 : 2.7;
+          float F0 = 3.1 * S;
+          float F = F0 * (0.92 + 0.04 * mod(vk * 3.0, 5.0));
+          float ww = 0.19 + 0.02 * mod(vk * 2.0, 4.0); // half width of a window, in bays
+          float style = mod(vk, 3.0);
           float rel = vW.y - vInfo.x;
           float fromTop = vInfo.z - vW.y;
           float along = -vW.x * vNw.z + vW.z * vNw.x;
-          float bay = along / (3.0 * S);
+          float bay = along / (bw * S);
           float fx = fract(bay);
           float fade = 1.0 - smoothstep(1400.0, 3200.0, vDist);
           float near = 1.0 - smoothstep(500.0, 1100.0, vDist);
-          vec3 base = diffuseColor.rgb;
+          vec3 base = diffuseColor.rgb * (0.95 + 0.017 * vk);
           vec3 c = base;
           vec3 glass = vec3(0.17, 0.2, 0.24);
           vec3 iron = vec3(0.07, 0.075, 0.08);
-          float G = F * 1.25;
+          float G = F0 * 1.25;
           if (rel < G) {
             c *= 1.0 - 0.13 * step(fract(rel / (0.55 * S)), 0.09) * near; // rustication
             float hb = h11(floor(bay) + floor(vInfo.x * 7.0) + floor(vNw.x * 3.0 + vNw.z * 5.0));
-            bool shop = rel > F * 0.1 && rel < F * 0.86 && fx > 0.1 && fx < 0.9;
+            bool shop = rel > F0 * 0.1 && rel < F0 * 0.86 && fx > 0.1 && fx < 0.9;
+            vec3 front = hb < 0.3 ? vec3(0.16, 0.18, 0.16) : hb < 0.5 ? vec3(0.32, 0.12, 0.1) : hb < 0.7 ? vec3(0.1, 0.13, 0.22) : vec3(0.55, 0.5, 0.42);
             if (shop) c = mix(c, glass, 0.7);
-            else if (rel > F * 0.06 && rel < F * 0.9 && fx > 0.07 && fx < 0.93) c = mix(c, vec3(0.16, 0.18, 0.16), 0.55); // shop frame
-            if (hb < 0.5 && rel > F * 0.86 && rel < F * 1.02 && fx > 0.05 && fx < 0.95) {
+            else if (rel > F0 * 0.06 && rel < F0 * 0.9 && fx > 0.07 && fx < 0.93) c = mix(c, front, 0.6); // painted shop fronts
+            if (hb < 0.5 && rel > F0 * 0.86 && rel < F0 * 1.02 && fx > 0.05 && fx < 0.95) {
               vec3 aw = hb < 0.14 ? vec3(0.55, 0.1, 0.1) : hb < 0.26 ? vec3(0.12, 0.3, 0.2) : hb < 0.38 ? vec3(0.12, 0.16, 0.32) : vec3(0.42, 0.12, 0.16);
               if (hb < 0.2 && fract(along / (0.5 * S)) < 0.5) aw = mix(aw, vec3(0.85, 0.82, 0.75), 0.7);
               c = aw;
@@ -99,17 +107,18 @@ export async function createParis(scene, renderer, { radius }) {
             float k = floor(r2 / F);
             float fy = fract(r2 / F);
             float floors = floor((vInfo.z - vInfo.x - G) / F);
-            bool balcony = (k == 1.0 && floors >= 4.0) || (k == floors - 1.0 && floors >= 4.0);
+            bool balcony = floors >= 4.0 && (k == 1.0 || (style < 1.5 && k == floors - 1.0) || (style > 1.5 && k == 4.0));
             float tall = k == 0.0 || k == 1.0 ? 0.88 : 0.82;
-            if (fx > 0.25 && fx < 0.75 && fy > 0.06 && fy < tall + 0.04) c = base * (1.0 + 0.1 * near); // stone surround
-            if (fx > 0.3 && fx < 0.7 && fy > 0.1 && fy < tall) {
+            if (abs(fx - 0.5) < ww + 0.05 && fy > 0.06 && fy < tall + 0.04) c = base * (1.0 + 0.1 * near); // stone surround
+            if (style > 0.5 && fy > 0.97) c = base * 1.08; // string courses between the floors
+            if (abs(fx - 0.5) < ww && fy > 0.1 && fy < tall) {
               c = glass;
               if (abs(fx - 0.5) < 0.012 || abs(fy - 0.62) < 0.012) c = base * 0.9; // the frame of the casement
             }
             if (balcony) {
               if (fy < 0.035) c = base * 1.15; // the slab
               else if (fy < 0.2) c = mix(c, iron, step(0.45, fract(along / (0.16 * S))) * 0.85 + 0.1);
-            } else if (fx > 0.3 && fx < 0.7 && fy > 0.1 && fy < 0.22) {
+            } else if (abs(fx - 0.5) < ww && fy > 0.1 && fy < 0.22) {
               c = mix(c, iron, step(0.5, fract(along / (0.13 * S))) * 0.85 * near + 0.2); // window railings
             }
             if (fy > 0.95 && (k == 0.0 && floors >= 4.0 || k == floors - 2.0 && floors >= 4.0)) c *= 0.82; // shadow under a balcony
@@ -123,7 +132,7 @@ export async function createParis(scene, renderer, { radius }) {
   // Trees: a trunk and a rounded crown (unit size, scaled per tree).
   const treeGeo = (() => {
     const trunk = new THREE.CylinderGeometry(0.06, 0.08, 0.45, 5).translate(0, 0.225, 0).toNonIndexed();
-    const crown = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.45, 1).translate(0, 0.6, 0).toNonIndexed();
+    const crown = new THREE.IcosahedronGeometry(1, 0).scale(1.08, 0.48, 1.08).translate(0, 0.6, 0).toNonIndexed(); // the wide, rounded crown of a plane tree
     const paint = (g, c) => {
       const col = new THREE.Color(c);
       const a = new Float32Array(g.attributes.position.count * 3);
@@ -131,7 +140,7 @@ export async function createParis(scene, renderer, { radius }) {
       g.setAttribute('color', new THREE.BufferAttribute(a, 3));
       return g;
     };
-    const parts = [paint(trunk, '#6b5a48'), paint(crown, '#ffffff')];
+    const parts = [paint(trunk, '#b3a888'), paint(crown, '#ffffff')];
     const merged = new THREE.BufferGeometry();
     for (const name of ['position', 'normal', 'color']) {
       const arrs = parts.map((g) => g.attributes[name].array);
@@ -149,9 +158,9 @@ export async function createParis(scene, renderer, { radius }) {
       for (let i = 0; i < a.length; i += 3) { a[i] = col.r; a[i + 1] = col.g; a[i + 2] = col.b; }
       g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); parts.push(g);
     };
-    add(new THREE.CylinderGeometry(0.045, 0.075, 0.5, 7).translate(0, 0.25, 0), '#6b5a48');
-    add(new THREE.CylinderGeometry(0.02, 0.035, 0.28, 5).rotateZ(0.6).translate(-0.08, 0.55, 0), '#6b5a48');
-    add(new THREE.CylinderGeometry(0.02, 0.035, 0.28, 5).rotateZ(-0.55).translate(0.08, 0.56, 0.02), '#6b5a48');
+    add(new THREE.CylinderGeometry(0.045, 0.075, 0.5, 7).translate(0, 0.25, 0), '#b3a888');
+    add(new THREE.CylinderGeometry(0.02, 0.035, 0.28, 5).rotateZ(0.6).translate(-0.08, 0.55, 0), '#9c9478');
+    add(new THREE.CylinderGeometry(0.02, 0.035, 0.28, 5).rotateZ(-0.55).translate(0.08, 0.56, 0.02), '#9c9478');
     for (const [x, y, z, r, c] of [[0, 0.66, 0, 0.72, '#ffffff'], [-0.42, 0.6, 0.18, 0.5, '#f2f2f2'], [0.4, 0.62, -0.2, 0.52, '#e8e8e8'], [0.1, 0.62, 0.45, 0.46, '#f6f6f6'], [-0.1, 0.84, -0.3, 0.45, '#ececec']]) {
       add(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.62, 1).translate(x, y, z), c);
     }
@@ -164,24 +173,47 @@ export async function createParis(scene, renderer, { radius }) {
     }
     return merged;
   })();
+  // Paris street trees are mostly London planes: pale, mottled trunks and light, wide crowns.
+  // The per-tree green tints only the crowns (painted grey); trunks keep their own bark colour.
   const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  treeMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+      #ifdef USE_COLOR
+      if (color.r - color.b > 0.05) {
+        vColor = color * (0.82 + 0.3 * fract(sin(dot(position.xy * 37.0 + position.z * 11.0, vec2(12.9898, 78.233))) * 43758.5453));
+      }
+      #endif`);
+  };
   // the close-up detail: colours are sRGB bytes like the buildings'
   const detailMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   detailMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= pow(vColor, vec3(2.2));'); };
-  const GREENS = ['#5d7d43', '#668849', '#55753e', '#6f8f4e', '#4f6e3a'].map((c) => new THREE.Color(c));
+  const GREENS = ['#6b8b46', '#74944d', '#5f7f41', '#7d9b53', '#678746', '#59783d', '#82a058'].map((c) => new THREE.Color(c));
 
   // Terrain patch for a tile (the height grid lines up with the tiles).
+  // Tiles with water get a fine mesh whose vertices next to the river's edge are snapped onto
+  // it (the water side at the water level, the land side at the quay): a sheer quay wall.
   function terrainGeo(i, j) {
-    const n = Math.round(TILE / terrain.ts);
+    const W = terrain.water; const wet = W && W.hasRiver(j * TX + i);
+    const step = wet ? 10 : terrain.ts;
+    const n = Math.round(TILE / step);
     const pos = new Float32Array((n + 1) * (n + 1) * 3);
     const uv = new Float32Array((n + 1) * (n + 1) * 2);
     const ox = GX + i * TILE; const oz = GZ + j * TILE;
+    const m = wet ? new Int8Array((n + 1) * (n + 1)) : null;
+    if (wet) for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) m[b * (n + 1) + a] = W.at(ox + a * step, oz + b * step) === 1 ? 1 : 0;
     for (let b = 0; b <= n; b++) {
       for (let a = 0; a <= n; a++) {
         const k = b * (n + 1) + a;
-        const x = ox + a * terrain.ts; const z = oz + b * terrain.ts;
-        pos[k * 3] = x; pos[k * 3 + 1] = terrainAt(terrain, x, z); pos[k * 3 + 2] = z;
-        uv[k * 2] = a / n; uv[k * 2 + 1] = b / n;
+        let x = ox + a * step; let z = oz + b * step;
+        const y = terrainAt(terrain, x, z);
+        if (wet) {
+          const me = m[k]; let edge = false;
+          if (a > 0 && m[k - 1] !== me) edge = true; else if (a < n && m[k + 1] !== me) edge = true;
+          else if (b > 0 && m[k - n - 1] !== me) edge = true; else if (b < n && m[k + n + 1] !== me) edge = true;
+          if (edge && a > 0 && b > 0 && a < n && b < n) { const e = W.nearestEdge(x, z, step * 1.2); if (e) { x = e.x; z = e.z; } }
+        }
+        pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+        uv[k * 2] = (x - ox) / TILE; uv[k * 2 + 1] = (z - oz) / TILE;
       }
     }
     const index = [];
@@ -303,13 +335,13 @@ export async function createParis(scene, renderer, { radius }) {
     }
     for (const w of wanted) {
       let t = tiles.get(w.tile);
-      const texSize = w.d < NEAR_TEX ? 512 : 128;
+      const texSize = w.d < 600 ? 2048 : w.d < NEAR_TEX ? 1024 : 128; // sharp ground (kerbs, markings) close by
       if (!t) { t = { i: w.i, j: w.j }; tiles.set(w.tile, t); }
       if (t.trees) { t.trees.visible = w.d < TREE_VIEW; t.trees.geometry = DETAIL > 0 && w.d < TREE_NEAR ? treeGeoHi : treeGeo; }
       if (t.detail && w.d > DETAIL + 500) { group.remove(t.detail); t.detail.geometry.dispose(); t.detail = null; }
       if (t.pending || jobs >= MAX_JOBS) continue;
       if (t.ground && !t.detail && !t.detailPending && w.d < DETAIL) { t.detailPending = true; jobs++; worker.postMessage({ tile: w.tile, detail: true }); continue; }
-      if (!t.ground || (t.texSize !== texSize && (texSize > t.texSize || w.d > NEAR_TEX + 600))) {
+      if (!t.ground || (t.texSize !== texSize && (texSize > t.texSize || w.d > (t.texSize === 2048 ? 1100 : NEAR_TEX + 600)))) {
         t.pending = true; jobs++;
         worker.postMessage({ tile: w.tile, texSize, full: !t.ground });
       }

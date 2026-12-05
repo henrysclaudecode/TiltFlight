@@ -6,6 +6,7 @@ import { createParis } from './paris-scene.js';
 import { RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS } from './world.js';
 import { buildParisCourses } from './paris-courses.js';
 import { createAudio } from './audio.js';
+import { createHorizon, HAZE } from './horizon.js';
 import {
   CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
   stepPlane, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
@@ -67,7 +68,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-const SKY = new THREE.Color(0xb9d3ea);
+const SKY = HAZE.clone(); // the fog fades into the hazy horizon (horizon.js draws the sky)
 scene.background = SKY;
 scene.fog = new THREE.Fog(SKY, 500, 2600);
 
@@ -110,6 +111,7 @@ window.addEventListener('resize', () => {
 // Paris: streamed in tiles around the camera (paris-scene.js).
 const parisWorld = await createParis(scene, renderer, { radius: PLANE_RADIUS });
 const PARIS = parisWorld.meta;
+const horizon = createHorizon(scene, PARIS, SUN_DIR);
 // Imperial units on screen. The city is built 2.25x real size, so game metres are scaled back first.
 const MPH = 2.23694 / PARIS.scale; // game m/s -> mph
 const FEET = 3.28084 / PARIS.scale; // game m -> ft
@@ -1409,6 +1411,7 @@ function frame() {
   }, dt); } catch (e) { if (!frame.audioError) { frame.audioError = true; console.error('sound update failed', e); } } // sound never stops the game
   parisWorld.update(camera.position);
   updateSun();
+  horizon.update(camera);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

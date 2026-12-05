@@ -1,7 +1,7 @@
 // Builds Paris tiles off the main thread: building meshes, the ground texture
 // and tree positions for one 1 km tile at a time.
 import { ShapeUtils, Vector2 } from '/vendor/three.module.js';
-import { loadParis, forEachBuilding, forEachGround, forEachTree, terrainAt, SHAPE } from '/paris.js';
+import { loadParis, forEachBuilding, forEachGround, forEachTree, terrainAt, outsidePeri, SHAPE } from '/paris.js';
 
 let paris = null;
 const ready = loadParis().then((p) => { paris = p; });
@@ -198,6 +198,37 @@ function buildBuildings(tile) {
       cap(rings, yt, true, roofCol, b.base);
     }
   });
+  // Quay walls: dressed stone along the river where the bank stands above the water, topped by a parapet.
+  const W = paris.terrain.water;
+  if (W && W.hasRiver(tile)) {
+    const S = paris.meta.scale; const TILE = paris.meta.tile; const { tx, gx, gz } = paris.ground;
+    const ox = gx + (tile % tx) * TILE; const oz = gz + Math.floor(tile / tx) * TILE;
+    const segs = W.segments(tile); const QUAY = [196, 186, 162]; const TOP = [206, 198, 178];
+    const T = paris.terrain; const par = 1.0 * S; const th = 0.5 * S;
+    for (let k = 0; k < segs.length; k += 4) {
+      const ax = segs[k]; const az = segs[k + 1]; const bx = segs[k + 2]; const bz = segs[k + 3];
+      const mx = (ax + bx) / 2; const mz = (az + bz) / 2;
+      if (mx < ox || mx >= ox + TILE || mz < oz || mz >= oz + TILE) continue;
+      const len = Math.hypot(bx - ax, bz - az); if (len < 0.5) continue;
+      if (outsidePeri(paris.meta, mx, mz) > paris.meta.band + 150) continue; // where the map's edge cut the river
+      let nx = -(bz - az) / len; let nz = (bx - ax) / len;
+      // n points to the land
+      if (W.at(mx + nx * 1.5, mz + nz * 1.5) === 1) { nx = -nx; nz = -nz; }
+      const land = (x, z) => terrainAt(T, x + nx * 2, z + nz * 2);
+      const water = (x, z) => terrainAt(T, x - nx * 2, z - nz * 2);
+      const la = land(ax, az); const lb = land(bx, bz); const wa = water(ax, az); const wb = water(bx, bz);
+      if (Math.min(la - wa, lb - wb) < 2) continue; // a natural shore (lakes)
+      const off = 0.3; const A = [ax - nx * off, az - nz * off]; const B = [bx - nx * off, bz - nz * off];
+      const Ai = [ax + nx * th, az + nz * th]; const Bi = [bx + nx * th, bz + nz * th];
+      wallTop = Math.max(la, lb) + par;
+      quad(A[0], A[1], B[0], B[1], wa - 1, wb - 1, la + par, lb + par, [-nx, 0, -nz], QUAY, wa - 1, 0);
+      quad(Ai[0], Ai[1], Bi[0], Bi[1], la - 0.3, lb - 0.3, la + par, lb + par, [nx, 0, nz], TOP, wa - 1, 0);
+      // parapet top as one slab
+      const t0 = vert(A[0], la + par, A[1], 0, 1, 0, TOP, wa, 0); const t1 = vert(B[0], lb + par, B[1], 0, 1, 0, TOP, wa, 0);
+      const t2 = vert(Bi[0], lb + par, Bi[1], 0, 1, 0, TOP, wa, 0); const t3 = vert(Ai[0], la + par, Ai[1], 0, 1, 0, TOP, wa, 0);
+      tri(t0, t1, t2, [0, 1, 0]); tri(t0, t2, t3, [0, 1, 0]);
+    }
+  }
   return { position: P.out(), normal: N.out(), color: C.out(), info: I.out(), index: idx.out() };
 }
 
@@ -237,6 +268,12 @@ function buildGround(tile, size) {
     if (code === 1) {
       // roads: streets, then main roads, then paths and railways (bridges cross the water)
       g.lineCap = 'round'; g.lineJoin = 'round';
+      const S = paris.meta.scale;
+      // kerbs: a pale stone edge under every street
+      if (k > 0.9) {
+        g.strokeStyle = '#cfc9bc';
+        for (const f of feats) { if (!f.line || (f.code !== 20 && f.code !== 21)) continue; g.lineWidth = (f.width + 0.7 * S) * k; path(f.rings, false); g.stroke(); }
+      }
       for (const c of [21, 20, 22, 23]) {
         g.strokeStyle = LINE[c];
         for (const f of feats) {
@@ -244,6 +281,32 @@ function buildGround(tile, size) {
           g.lineWidth = Math.max(1, f.width * k);
           path(f.rings, false); g.stroke();
         }
+      }
+      if (k > 0.9) {
+        // dashed centre lines on the main roads
+        g.strokeStyle = 'rgba(236,234,226,0.85)'; g.lineWidth = Math.max(1, 0.22 * S * k); g.setLineDash([3 * S * k, 5 * S * k]); g.lineCap = 'butt';
+        for (const f of feats) { if (f.line && f.code === 20) { path(f.rings, false); g.stroke(); } }
+        g.setLineDash([]);
+        // zebra crossings where the streets meet (the ends of OSM ways are junctions)
+        g.fillStyle = 'rgba(238,236,230,0.9)';
+        for (const f of feats) {
+          if (!f.line || (f.code !== 20 && f.code !== 21)) continue;
+          for (const r of f.rings) {
+            const n = r.length / 2; if (n < 2) continue;
+            let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(r[i * 2] - r[i * 2 - 2], r[i * 2 + 1] - r[i * 2 - 1]);
+            if (L < 30 * S) continue;
+            for (const [i0, i1] of [[0, 1], [n - 1, n - 2]]) {
+              const ax = r[i0 * 2]; const az = r[i0 * 2 + 1]; const dx = r[i1 * 2] - ax; const dz = r[i1 * 2 + 1] - az; const l = Math.hypot(dx, dz);
+              if (l < 12 * S) continue;
+              const ux = dx / l; const uz = dz / l; const at = Math.min(9 * S, l * 0.4);
+              g.save(); g.translate((ax + ux * at - ox) * k, (az + uz * at - oz) * k); g.rotate(Math.atan2(uz, ux));
+              const half = f.width / 2 - 0.6 * S;
+              for (let v = -half; v < half - 0.4 * S; v += 1.1 * S) g.fillRect(-1.5 * S * k, v * k, 3 * S * k, 0.55 * S * k);
+              g.restore();
+            }
+          }
+        }
+        g.lineCap = 'round';
       }
     }
   }
@@ -343,12 +406,14 @@ function buildDetail(tile) {
   const inTile = (x, z) => x >= ox && x < ox + TILE && z >= oz && z < oz + TILE;
   const shade = (c, k) => c.map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
 
-  const F = 3.1 * S; const BAY = 3 * S; const GF = F * 1.25;
+  const F = 3.1 * S; const GF = F * 1.25;
+  // the wall shader's bay width for a building (paris-scene.js: the same 7 variants)
+  const bayOf = (b) => { const vk = (((Math.floor(b.base * 4 + 0.5) * 3 + Math.floor((b.base + b.top) * 4 + 0.5) * 5) % 7) + 7) % 7; /* like GLSL mod */ return [2.8, 3.2, 2.9, 3.4, 3.0, 3.1, 2.7][vk] * S; };
   const ZINC = [142, 150, 158]; const POT = [178, 98, 66]; const GLASS = [44, 52, 62];
   const AWN = [[150, 32, 30], [34, 82, 56], [36, 46, 88], [118, 34, 46]];
   for (const b of blds) {
     if (b.windows !== 1) continue;
-    const yt = b.base + b.top;
+    const yt = b.base + b.top; const BAY = bayOf(b);
     const rings = b.rings; const normals = rings.map((r, k) => edgeNormals(r, k === 0));
     // the mansard as the roof builder makes it
     let roofTop = yt; let full = 0; let f = 0;

@@ -7,6 +7,7 @@ phone to fly an orange-and-blue plane. Three modes:
   OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
   The Eiffel Tower (fly under its arches), Arc de Triomphe (fly through), Notre-Dame, Sacre-Coeur,
   the Louvre pyramid and the Tour Montparnasse are hand-made.
+  Stone quays and moored boats line the Seine; the sky has clouds, with the hills round Paris and La Défense on the horizon.
 - **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of three
   Paris courses, against a see-through ghost of your best run:
   Marais Needle (Easy, the 7 m wide Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf),

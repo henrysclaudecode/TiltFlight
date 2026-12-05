@@ -51,3 +51,10 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   musette waltz composed in that script, rendered as an exact loop). Small sounds (ring, beeps, clicks, fanfare, rewind, wind) are synthesized.
   Volumes: phone sliders (menus only) -> 'volume' socket event -> screen saves localStorage tiltflight.volume.v1 and sends it back on connect.
   No phone vibration or phone sound (user's choice).
+- Realism layer:
+  - Quays: paris.js makeWater (2.5 m water mask per tile from ground code 1; terrainAt ignores wet grid corners on land). River tiles (hasRiver) get a 10 m terrain mesh snapped to the water edge, and paris-worker.js builds stone quay walls there.
+  - Boats: bake.py writes paris/boats.json (barges, tour boats, houseboats moored along the Seine, kept clear of bridges and the seine course's low stretch, BOAT_CLEAR). public/boats.js turns them into solid prisms. Boats are static.
+  - Sky: public/horizon.js has the sky dome with clouds, a haze colour (also the fog), the hills round Paris and La Defense, all drawn behind the city and following the camera.
+  - Facades: 7 variants (bay width, window size, balconies, string courses, tone, painted shop fronts) keyed from base and wall top. The shader and the worker's bayOf must stay in step.
+  - Streets: kerbs, dashed centre lines and zebra crossings in buildGround (near tiles only). Plane trees have pale mottled bark and flatter crowns.
+  - The DEM is smoothed with grey_opening in bake.py, which removes building bumps before the gaussian.

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { landmarkParts } from './landmarks.js';
 import { bridgeParts } from './bridges.js';
+import { boatParts } from './boats.js';
 
 const STONE = '#d9cfb7';
 const WHITE = '#f2eee6';
@@ -397,6 +398,16 @@ function materials(S) {
     pyr: { mat: new THREE.MeshPhongMaterial({ map: T.pyr, specular: 0xffffff, shininess: 100, transparent: true, side: THREE.DoubleSide, depthWrite: false }), mode: 'fit', noShadow: true },
     pyrSmall: { mat: null, mode: 'fit', noShadow: true },
     bstone: { mat: L({ map: T.bstone }), mode: 'tile', u: 6 },
+    hullDark: { mat: L({ color: 0x23252a }), mode: 'tile', u: 8 },
+    hullWhite: { mat: L({ color: 0xe9e8e2 }), mode: 'tile', u: 8 },
+    hullBlue: { mat: L({ color: 0x2d4b62 }), mode: 'tile', u: 8 },
+    deckWood: { mat: L({ color: 0x7c6248 }), mode: 'tile', u: 8 },
+    deckGrey: { mat: L({ color: 0x9a9b98 }), mode: 'tile', u: 8 },
+    holdRed: { mat: L({ color: 0x6e2f28 }), mode: 'tile', u: 8 },
+    cabinWhite: { mat: L({ color: 0xf1f0ea }), mode: 'tile', u: 8 },
+    roofDark: { mat: L({ color: 0x3a3d40 }), mode: 'tile', u: 8 },
+    boatGlass: { mat: L({ color: 0x3b5163 }), mode: 'tile', u: 8 },
+    boatWood: { mat: L({ color: 0x9b7a55 }), mode: 'tile', u: 8 },
     asphalt: { mat: L({ color: 0x5d5c5e }), mode: 'tile', u: 8 },
     planks: { mat: L({ color: 0x8a7558 }), mode: 'tile', u: 8 },
     ballast: { mat: L({ color: 0x6d655c }), mode: 'tile', u: 8 },
@@ -449,7 +460,7 @@ export function createLandmarks(paris, groundAt) {
     for (const [p, uv] of [[p0, uv0], [p1, uv1], [p2, uv2]]) { B.pos.push(p.x, p.y, p.z); B.nor.push(n.x, n.y, n.z); B.uv.push(uv[0], uv[1]); }
   };
   const V = (q) => new THREE.Vector3(q[0], q[2], q[1]);
-  for (const p of [...landmarkParts(paris.meta, groundAt), ...bridgeParts(paris)]) {
+  for (const p of [...landmarkParts(paris.meta, groundAt), ...bridgeParts(paris), ...boatParts(paris)]) {
     const m = p.bot.length;
     const centre = new THREE.Vector3();
     p.bot.concat(p.top).forEach((q) => centre.add(V(q)));
