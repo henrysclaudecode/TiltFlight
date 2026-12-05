@@ -426,3 +426,10 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
 .records li.race-row .skill { color: var(--muted); }
 .over-board.race li { grid-template-columns: 2em 1fr auto; }
 .over-board .who { white-space: nowrap; }
+
+/* Map data credit (Paris is built from OpenStreetMap) */
+#osm-credit {
+  position: fixed; right: 10px; bottom: 8px; z-index: 5;
+  font-size: 12px; color: rgba(255, 255, 255, 0.85); background: rgba(20, 24, 31, 0.45);
+  padding: 2px 8px; border-radius: 6px; pointer-events: none;
+}

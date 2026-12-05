@@ -1,14 +1,18 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane through a 4.8 km city of grey buildings scattered (no grid) in every size and height. Three modes:
+phone to fly an orange-and-blue plane. Three modes:
 
-- **Free Flight:** see how long you can last without crashing.
+- **Free Flight:** fly over Paris (everything inside the Boulevard Périphérique, built from
+  OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
 - **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
   courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard; Medium and Hard squeeze between skyscraper pairs), against
   a see-through ghost of your best run.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
   Rookie, Pro or Ace skill. Planes bump each other.
+
+Time Trial and Race still use a generated 4.8 km block city; their Paris courses are next.
+Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Tiles.
 
 ## What you need
 
@@ -104,6 +108,11 @@ public/race.js         Shared flight physics, race rivals and bumps (no Three.js
 tools/sim-race.mjs     Simulates rival-only races on every course and skill: `node tools/sim-race.mjs`
 public/city.json       The generated city (made by tools/build-city.mjs)
 tools/build-city.mjs   Regenerates city.json: run `node tools/build-city.mjs` after changing courses or city rules
+public/paris.js        Paris data: file readers, terrain height, crash test (no Three.js)
+public/paris-scene.js  Paris on screen: streams 1 km tiles around the camera, windows shader, trees
+public/paris-worker.js Builds a tile (buildings, roofs, domes, ground texture, trees) off the main thread
+public/paris/          The baked Paris (city, ground, trees, terrain .bin files + meta.json)
+tools/paris/           Paris bake (Python): extract.py reads an OSM extract, bake.py writes public/paris/
 public/screen.css      Big-screen styles
 public/controller.*    Phone controller page (tilt, buttons)
 ```
