@@ -6,7 +6,6 @@
 
   const $ = (id) => document.getElementById(id);
   const SEND_INTERVAL_MS = 16; // ~60 packets per second
-  const CONFIRM_TIMEOUT_MS = 3000;
 
   let socket = null;
   let mode = null;            // 'menu' | 'center' | 'wait' | 'flight' | 'trial'
@@ -15,7 +14,6 @@
   let boosting = false;
   let lastSend = 0;
   let wakeLock = null;
-  let confirmTimer = null;
 
   // ---------------------------------------------------------------------
   // Orientation maths
@@ -153,7 +151,6 @@
     mode = m;
     if (!FLYING_MODES.includes(m)) {
       setBoost(false);
-      hideConfirm();
     }
     // Time trial: same flight controls, with Rewind in place of the tilt circle.
     $('screen-flight').classList.toggle('trial', m === 'trial');
@@ -256,32 +253,8 @@
   document.addEventListener('touchend', releaseHeld, true);
   document.addEventListener('pointerup', (e) => { if (e.target !== boostBtn) releaseHeld(); }, true);
 
-  // Escape -> "End run?" with Cancel / Confirm, auto-dismissed after 3 s.
-  function showConfirm() {
-    const box = $('confirm');
-    box.classList.remove('hidden');
-    const bar = $('confirm-bar');
-    bar.style.transition = 'none';
-    bar.style.transform = 'scaleX(1)';
-    void bar.offsetWidth;
-    bar.style.transition = `transform ${CONFIRM_TIMEOUT_MS}ms linear`;
-    bar.style.transform = 'scaleX(0)';
-    clearTimeout(confirmTimer);
-    confirmTimer = setTimeout(hideConfirm, CONFIRM_TIMEOUT_MS);
-  }
-  function hideConfirm() {
-    clearTimeout(confirmTimer);
-    $('confirm').classList.add('hidden');
-  }
-  press($('escape-btn'), () => {
-    if ($('confirm').classList.contains('hidden')) showConfirm();
-    else hideConfirm();
-  });
-  press($('cancel-btn'), hideConfirm);
-  press($('confirm-btn'), () => {
-    hideConfirm();
-    emitBtn('endrun');
-  });
+  // Escape ends the run straight away.
+  press($('escape-btn'), () => emitBtn('endrun'));
 
   // Stop the page from scrolling / zooming on stray touches.
   document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });

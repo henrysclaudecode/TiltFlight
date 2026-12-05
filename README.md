@@ -50,7 +50,7 @@ phone to fly an orange-and-blue plane through a 4.8 km city of grey buildings sc
 | **BOOST** (hold) | Extra speed while the meter lasts (8 s, refills in 5 s) |
 | Recenter | Makes your current grip "level" |
 | Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
-| Escape | "End run?" with Cancel / Confirm (disappears after 3 s) |
+| Escape | Ends the run straight away |
 | **REWIND** (Time Trial and Race, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
 
 Every run starts by centering your phone, followed by a 3-2-1 countdown.
@@ -105,7 +105,7 @@ tools/sim-race.mjs     Simulates rival-only races on every course and skill: `no
 public/city.json       The generated city (made by tools/build-city.mjs)
 tools/build-city.mjs   Regenerates city.json: run `node tools/build-city.mjs` after changing courses or city rules
 public/screen.css      Big-screen styles
-public/controller.*    Phone controller page (tilt, buttons, confirm)
+public/controller.*    Phone controller page (tilt, buttons)
 ```
 
 Tuning values (speeds, boost length, turn rate, limits) are at the top of
