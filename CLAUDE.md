@@ -32,3 +32,6 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   1. download https://download.bbbike.org/osm/bbbike/Paris/Paris.osm.pbf and the terrarium z14 tiles for the box (see bake.py)
   2. `python3 tools/paris/extract.py Paris.osm.pbf paris.pickle` (~5 min), then `python3 tools/paris/bake.py paris.pickle <terrarium dir>` (~1 min)
   Colours were checked against Google Earth; keep water blue.
+- Landmarks (Eiffel, Arc, Notre-Dame, Sacre-Coeur, Louvre pyramid, Tour Montparnasse) are hand-made in public/landmarks.js
+  (prisms in real metres; collision slabs come from the same shapes). bake.py leaves their OSM buildings out (LANDMARK_IDS).
+- Graphics High/Low (menu): High = sun shadows following the camera (screen.js updateSun), Low = no shadows, shorter view.

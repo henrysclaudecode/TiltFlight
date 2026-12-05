@@ -5,12 +5,14 @@ phone to fly an orange-and-blue plane. Three modes:
 
 - **Free Flight:** fly over Paris (everything inside the Boulevard Périphérique, built from
   OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
+  The Eiffel Tower (fly under its arches), Arc de Triomphe (fly through), Notre-Dame, Sacre-Coeur,
+  the Louvre pyramid and the Tour Montparnasse are hand-made.
 - **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of three
   Paris courses, against a see-through ghost of your best run:
   Seine Islands (Easy, a loop round the Ile Saint-Louis), Marais Needle (Medium, the 7 m wide
   Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf) and Montparnasse Spiral (Hard:
-  narrow Rue Delambre, two climbing laps round the Tour Montparnasse, a dive down onto the Rue de Rennes,
-  then winding streets). Medium and Hard run from A to B.
+  narrow Rue Delambre, two tight climbing laps round the Tour Montparnasse, a dive down into the narrow
+  Rue du Montparnasse, then side streets: Huysmans, Duguay-Trouin, a roof hop and the Rue d'Assas). Medium and Hard run from A to B.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
   Rookie, Pro or Ace skill. Planes bump each other.
 
@@ -56,6 +58,7 @@ Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Ti
 | **BOOST** (hold) | Extra speed while the meter lasts (8 s, refills in 5 s) |
 | Recenter | Makes your current grip "level" |
 | Main menu: Turn sensitivity (left/right) | Low / Medium / High: how far you rotate the phone for a full turn |
+| Main menu: Graphics (left/right) | High (sun shadows, sharpest, furthest view) / Low (for slower computers) |
 | Escape | Ends the run straight away |
 | **REWIND** (Time Trial and Race, in place of the tilt circle) | Back to the last ring you passed, after a 3-2-1. The clock keeps running |
 
@@ -113,6 +116,7 @@ tools/course-check.mjs Checks the courses against the city: `node tools/course-c
 public/paris.js        Paris data: file readers, terrain height, crash test (no Three.js)
 public/paris-scene.js  Paris on screen: streams 1 km tiles around the camera, windows shader, trees
 public/paris-worker.js Builds a tile (buildings, roofs, domes, ground texture, trees) off the main thread
+public/landmarks.js    Hand-made landmarks (shapes shared by drawing and crash test; landmarks-scene.js draws them)
 public/paris/          The baked Paris (city, ground, trees, terrain .bin files + meta.json)
 tools/paris/           Paris bake (Python): extract.py reads an OSM extract, bake.py writes public/paris/
 public/screen.css      Big-screen styles

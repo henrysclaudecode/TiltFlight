@@ -2,10 +2,11 @@
 // draws the terrain with its ground texture, buildings with window rows, and trees.
 import * as THREE from 'three';
 import { loadParis, makeParisHitTest, terrainAt, outsidePeri } from './paris.js';
+import { createLandmarks } from './landmarks-scene.js';
 
-const VIEW = 5800;          // tiles closer than this are shown (fog hides the edge)
+let VIEW = 5800;            // tiles closer than this are shown (fog hides the edge); setView() changes it
 const NEAR_TEX = 1700;      // closer tiles get the sharp ground texture
-const TREE_VIEW = 2600;     // trees are drawn this far
+let TREE_VIEW = 2600;       // trees are drawn this far
 const MAX_JOBS = 3;
 
 export async function createParis(scene, renderer, { radius }) {
@@ -26,6 +27,10 @@ export async function createParis(scene, renderer, { radius }) {
   outer.rotation.x = -Math.PI / 2;
   outer.position.set(GX + (TX * TILE) / 2, -3, GZ + (TZ * TILE) / 2);
   group.add(outer);
+
+  // The hand-made landmarks (always there: they are seen from far away).
+  const landmarks = createLandmarks(paris, (x, z) => terrainAt(terrain, x, z));
+  group.add(landmarks);
 
   // Walls: window rows from the shader (one floor every 3.1 m, bays every 3 m, real size).
   const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -130,6 +135,7 @@ export async function createParis(scene, renderer, { radius }) {
     t.tex = texture; t.texSize = texSize;
     if (!t.ground) {
       t.ground = new THREE.Mesh(terrainGeo(t.i, t.j), new THREE.MeshLambertMaterial({ map: texture }));
+      t.ground.receiveShadow = true;
       group.add(t.ground);
     } else {
       t.ground.material.map = texture; t.ground.material.needsUpdate = true;
@@ -143,11 +149,13 @@ export async function createParis(scene, renderer, { radius }) {
       g.setIndex(new THREE.BufferAttribute(b.index, 1));
       g.computeBoundingSphere();
       t.buildings = new THREE.Mesh(g, wallMat);
+      t.buildings.castShadow = t.buildings.receiveShadow = true;
       group.add(t.buildings);
     }
     if (trees && trees.length && !t.trees) {
       const n = trees.length / 5;
       const mesh = new THREE.InstancedMesh(treeGeo, treeMat, n);
+      mesh.castShadow = mesh.receiveShadow = true;
       const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const p = new THREE.Vector3(); const s = new THREE.Vector3();
       const up = new THREE.Vector3(0, 1, 0);
       for (let k = 0; k < n; k++) {
@@ -219,7 +227,8 @@ export async function createParis(scene, renderer, { radius }) {
   }
 
   return {
-    paris, meta, group, hits, preload, update,
+    paris, meta, group, landmarks, hits, preload, update,
+    setView: (view, treeView) => { VIEW = view; TREE_VIEW = treeView; },
     terrainAt: (x, z) => terrainAt(terrain, x, z),
     outside: (x, z) => outsidePeri(meta, x, z),
     stats: () => ({ tiles: tiles.size, ready: [...tiles.values()].filter((t) => t.ground).length, jobs }),

@@ -26,12 +26,13 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
+const GRAPHICS_KEY = 'tiltflight.graphics.v1';
 const RECORDS_KEY = 'tiltflight.records.v6';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
-const COURSE_VER = { seine: 1, marais: 1, tower: 1 };
+const COURSE_VER = { seine: 1, marais: 1, tower: 2 };
 
 // The game moved to Paris: clear times, ghosts and race results saved for the old city.
 try {
@@ -63,10 +64,32 @@ scene.fog = new THREE.Fog(SKY, 500, 2600);
 const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 5000);
 camera.position.set(0, 300, 1900);
 
-scene.add(new THREE.HemisphereLight(0xeaf2ff, 0x6f6a62, 1.35));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(-0.6, 1, 0.35).normalize();
-scene.add(sun);
+// Late-morning sun from the south-east, soft blue sky light, warm light bounced off the stone.
+scene.add(new THREE.HemisphereLight(0xd6e6f7, 0x8a7f70, 1.15));
+const SUN_DIR = new THREE.Vector3(0.45, 0.82, 0.38).normalize();
+const sun = new THREE.DirectionalLight(0xfff0dc, 2.1);
+sun.position.copy(SUN_DIR);
+scene.add(sun, sun.target);
+// Shadows (Graphics: High) come from a box round the camera that follows it.
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -700; sun.shadow.camera.right = 700;
+sun.shadow.camera.top = 700; sun.shadow.camera.bottom = -700;
+sun.shadow.camera.near = 10; sun.shadow.camera.far = 4000;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 1.2;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const shadowAt = new THREE.Vector3();
+function updateSun() {
+  if (!sun.castShadow) return;
+  camera.getWorldDirection(shadowAt);
+  shadowAt.y = 0;
+  shadowAt.normalize().multiplyScalar(350).add(camera.position);
+  // snap to shadow-map texels so the shadows don't shimmer as the camera moves
+  const step = 1400 / 2048;
+  shadowAt.set(Math.round(shadowAt.x / step) * step, Math.round(shadowAt.y / step) * step, Math.round(shadowAt.z / step) * step);
+  sun.target.position.copy(shadowAt);
+  sun.position.copy(SUN_DIR).multiplyScalar(2000).add(shadowAt);
+}
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -84,10 +107,42 @@ const PARIS_SPAWN = (() => {
   return { x: fx, y: parisWorld.terrainAt(fx, fz) + PARIS.spawn.y, z: fz, yaw: Math.atan2(-(tx - fx), -(tz - fz)) };
 })();
 const PARIS_VIEW = parisWorld.paris.meta.centre;
-scene.fog.near = 1300;
-scene.fog.far = 5600;
 camera.far = 9000;
-camera.updateProjectionMatrix();
+
+// Graphics: High (shadows, sharp, far) or Low (for slower computers).
+const GRAPHICS = {
+  high: { label: 'High', shadows: true, pixelRatio: 2, view: 5800, trees: 2600, fog: [1300, 5600] },
+  low: { label: 'Low', shadows: false, pixelRatio: 1, view: 3600, trees: 1600, fog: [900, 3500] },
+};
+function loadGraphics() {
+  try {
+    const v = localStorage.getItem(GRAPHICS_KEY);
+    if (v && GRAPHICS[v]) return v;
+  } catch (_) { /* storage blocked */ }
+  return 'high';
+}
+let graphics = loadGraphics();
+function applyGraphics() {
+  const g = GRAPHICS[graphics];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, g.pixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (renderer.shadowMap.enabled !== g.shadows) {
+    renderer.shadowMap.enabled = g.shadows;
+    sun.castShadow = g.shadows;
+    scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+  }
+  scene.fog.near = g.fog[0];
+  scene.fog.far = g.fog[1];
+  parisWorld.setView(g.view, g.trees);
+  camera.updateProjectionMatrix();
+}
+function changeGraphics() {
+  graphics = graphics === 'high' ? 'low' : 'high';
+  try { localStorage.setItem(GRAPHICS_KEY, graphics); } catch (_) { /* storage blocked */ }
+  applyGraphics();
+  renderMenu();
+}
+applyGraphics();
 const hits = parisWorld.hits; // crash test (buildings, trees, ground), shared with the rivals
 const courses = buildParisCourses(parisWorld.paris);
 courses.forEach((c) => prepareCourse(c, hits)); // room either side of each route, for the rivals
@@ -120,6 +175,7 @@ function buildPlane(bodyColor = ORANGE, wingColor = BLUE) {
   add(new THREE.BoxGeometry(0.24, 2.0, 1.5), orange, 0, 1.1, 3.8);           // fin
   const prop = add(new THREE.BoxGeometry(3.2, 0.26, 0.12), dark, 0, 0, -5.7); // propeller
   group.userData.prop = prop;
+  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return group;
 }
 
@@ -670,6 +726,7 @@ function renderMenu() {
   grid.style.gridTemplateColumns = `repeat(${items.length}, auto)`;
   $('best-caption').textContent = caption;
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
+  $('menu-graphics').textContent = GRAPHICS[graphics].label;
   highlight('menu-options', menuIndex);
 }
 
@@ -978,12 +1035,17 @@ function onButton(name) {
         changeSensitivity(name === 'left' ? -1 : 1);
         return;
       }
+      if (current === 'graphics' && (name === 'left' || name === 'right')) {
+        changeGraphics();
+        return;
+      }
       if (name === 'ok') {
         if (current === 'free') startFree();
         if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
         if (current === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
         if (current === 'records') { recordsTab = 0; setState('records'); }
         if (current === 'sensitivity') changeSensitivity(1);
+        if (current === 'graphics') changeGraphics();
         return;
       }
       menuIndex = moveIndex(name, menuIndex, items.length);
@@ -1346,6 +1408,7 @@ function frame() {
   if (state !== 'flight') hud.arrow.classList.add('hidden');
 
   parisWorld.update(camera.position);
+  updateSun();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -1362,6 +1425,7 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
+  get graphics() { return graphics; },
   get input() { return { ...input }; },
   buildingCount: hits.count,
   get trial() { return { mode: gameMode, course: course && course.id, ringIndex, rewinds, total: course ? course.rings.length : 0 }; },

@@ -205,6 +205,12 @@ MANSARD_TYPES = {'yes', 'apartments', 'residential', 'hotel', 'dormitory', 'terr
 FLAT, MANSARD, DOME, PYRAMID = 0, 1, 2, 3
 EIFFEL = proj(2.29448, 48.85826)
 
+# Landmarks are hand-made in public/landmarks.js: leave out everything inside their OSM outlines
+# (Arc de Triomphe, Notre-Dame, Sacre-Coeur, Louvre pyramid, Tour Montparnasse; the Eiffel Tower by distance).
+LANDMARK_IDS = {226413508, 201611261, 23762981, 375076234, 16406633}
+landmark_areas = [p.buffer(1.5 * S) for kind, oid, fw, t, rings in data['areas'] if oid in LANDMARK_IDS and kind == 'b' for p in polys(rings)]
+print('landmark outlines', len(landmark_areas))
+
 parts, outlines = [], []
 for kind, oid, fw, t, rings in data['areas']:
     if kind not in ('b', 'p'):
@@ -214,6 +220,8 @@ for kind, oid, fw, t, rings in data['areas']:
     for p in polys(rings):
         c = p.representative_point()
         if outside_by(c.x, c.y) > BAND or math.hypot(c.x - EIFFEL[0], c.y - EIFFEL[1]) < 80 * S:
+            continue
+        if any(a.contains(c) for a in landmark_areas):
             continue
         p = p.simplify(0.25 * S, preserve_topology=True)
         if p.is_empty or p.area < 4 * S * S or not isinstance(p, Polygon):

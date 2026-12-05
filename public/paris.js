@@ -6,6 +6,8 @@
 //   trees.bin   trees by tile            terrain.bin heights on a 40 m grid     meta.json
 // Coordinates are game metres (2.25 x real size), stored as int16 in 0.5 m units.
 
+import { landmarkParts, landmarkSolids } from './landmarks.js';
+
 export const SHAPE = { FLAT: 0, MANSARD: 1, DOME: 2, PYRAMID: 3 };
 const Q = 0.5;
 
@@ -189,6 +191,15 @@ export function makeParisHitTest(paris, radius) {
     const roof = b.shape === SHAPE.FLAT ? 0 : b.roofH * (b.shape === SHAPE.MANSARD ? 0.7 : 0.85);
     solids.push({ rings: b.rings, bottom: b.min > 0 ? b.base + b.min : -1e9, top: b.base + b.top + roof, minX, maxX, minZ, maxZ });
   });
+  // the hand-made landmarks (landmarks.js)
+  for (const s of landmarkSolids(landmarkParts(paris.meta, (x, z) => terrainAt(paris.terrain, x, z)))) {
+    let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
+    for (let i = 0; i < s.ring.length; i += 2) {
+      minX = Math.min(minX, s.ring[i]); maxX = Math.max(maxX, s.ring[i]);
+      minZ = Math.min(minZ, s.ring[i + 1]); maxZ = Math.max(maxZ, s.ring[i + 1]);
+    }
+    solids.push({ rings: [s.ring], bottom: s.bottom, top: s.top, minX, maxX, minZ, maxZ });
+  }
   forEachTree(paris.trees, null, (t) => {
     const y = terrainAt(paris.terrain, t.x, t.z);
     // the crown (a ball around 62% of the height); trunks are thin enough to ignore
