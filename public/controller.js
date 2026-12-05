@@ -110,7 +110,8 @@
     app.style.cssText = `position:fixed;width:${w}px;height:${h}px;left:${(W - w) / 2}px;top:${(H - h) / 2}px;`
       + `right:auto;bottom:auto;transform:rotate(${r}deg);`;
   }
-  const relayout = () => { applyLayoutLock(); setTimeout(applyLayoutLock, 250); };
+  let lastRotate = -1e9; // when the page last auto-rotated (or resized)
+  const relayout = () => { lastRotate = performance.now(); applyLayoutLock(); setTimeout(applyLayoutLock, 250); };
   window.addEventListener('resize', relayout);
   window.addEventListener('orientationchange', relayout);
   if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', relayout);
@@ -213,6 +214,7 @@
   });
 
   function setBoost(on) {
+    if (!on && boostHeldThroughRotate) { boostHeldThroughRotate = false; clearTimeout(boostSafety); }
     if (boosting === on) return;
     boosting = on;
     $('boost-btn').classList.toggle('pressed', on);
@@ -223,9 +225,36 @@
     try { boostBtn.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
     setBoost(true);
   });
-  boostBtn.addEventListener('pointerup', () => setBoost(false));
-  boostBtn.addEventListener('pointercancel', () => setBoost(false));
-  boostBtn.addEventListener('lostpointercapture', () => setBoost(false));
+  boostBtn.addEventListener('pointerup', () => { boostHeldThroughRotate = false; setBoost(false); });
+  // Turning hard can make the phone auto-rotate, and the browser then cancels
+  // the touch on Boost even though the thumb never moved. A cancel that comes
+  // with a rotation keeps the boost on until the thumb really lifts.
+  let boostHeldThroughRotate = false;
+  let boostSafety = null;
+  const releaseHeld = () => {
+    if (!boostHeldThroughRotate) return;
+    boostHeldThroughRotate = false;
+    clearTimeout(boostSafety);
+    setBoost(false);
+  };
+  const onBoostLost = () => {
+    if (!boosting || boostHeldThroughRotate) return;
+    const near = () => Math.abs(performance.now() - lastRotate) < 1000;
+    if (near()) { holdThroughRotate(); return; }
+    // The cancel can arrive just before the rotation event: wait a moment.
+    setTimeout(() => { if (near()) holdThroughRotate(); else setBoost(false); }, 400);
+  };
+  function holdThroughRotate() {
+    boostHeldThroughRotate = true;
+    clearTimeout(boostSafety);
+    boostSafety = setTimeout(releaseHeld, BOOST_HOLD_MAX_MS); // a full meter lasts 8 s
+  }
+  const BOOST_HOLD_MAX_MS = 8000;
+  boostBtn.addEventListener('pointercancel', onBoostLost);
+  boostBtn.addEventListener('lostpointercapture', onBoostLost);
+  // The thumb lifting (any touch ending) ends a held-through-rotation boost.
+  document.addEventListener('touchend', releaseHeld, true);
+  document.addEventListener('pointerup', (e) => { if (e.target !== boostBtn) releaseHeld(); }, true);
 
   // Escape -> "End run?" with Cancel / Confirm, auto-dismissed after 3 s.
   function showConfirm() {
