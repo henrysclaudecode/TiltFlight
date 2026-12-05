@@ -1,6 +1,6 @@
 // Shared flight physics and Race mode: computer rivals and plane-to-plane bumps.
 // No Three.js in here, so races can be simulated from Node (tools/sim-race.mjs).
-import { RING_HIT_RADIUS, GATE_HIT_RADIUS, buildingDistance, seededRandom } from './world.js';
+import { RING_HIT_RADIUS, GATE_HIT_RADIUS, seededRandom } from './world.js';
 
 // ---------------------------------------------------------------------------
 // Flight tuning (from the PRD; the player and the rivals use the same plane)
@@ -78,32 +78,6 @@ export function stepPlane(p, c, dt, ceiling) {
   const decay = Math.exp(-PUSH_DECAY * dt);
   p.push.x *= decay; p.push.y *= decay; p.push.z *= decay;
   if (p.pos.y > ceiling) p.pos.y = ceiling;
-}
-
-// Buildings bucketed in 50 m cells, so a crash check only looks at neighbours.
-export function makeHitTest(buildings, radius = PLANE_RADIUS) {
-  const CELL = 50;
-  const grid = new Map();
-  buildings.forEach((b) => {
-    const r = Math.hypot(b.w, b.d) / 2 + radius;
-    for (let i = Math.floor((b.x - r) / CELL); i <= Math.floor((b.x + r) / CELL); i++) {
-      for (let j = Math.floor((b.z - r) / CELL); j <= Math.floor((b.z + r) / CELL); j++) {
-        const key = `${i},${j}`;
-        if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push(b);
-      }
-    }
-  });
-  return (p) => {
-    if (p.y < 1.6) return true; // the ground
-    const list = grid.get(`${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`);
-    if (!list) return false;
-    for (const b of list) {
-      if (p.y - radius > b.h) continue;
-      if (buildingDistance(b, p) < radius) return true;
-    }
-    return false;
-  };
 }
 
 // Ring passing: crossing the ring's plane forwards. Returns 'pass', 'miss' or null.
@@ -471,7 +445,7 @@ function think(race, bot, dtThink) {
   // Boost: on straights it can see the end of, in its own style.
   const horizon = Math.max(spd, 60) * sk.brake;
   // Pros and Aces also boost through bends wide enough to take at full boost
-  // (Downtown Loop's sweeping corners); tight 90-degree corners never are.
+  // (long sweeping corners); tight 90-degree corners never are.
   const turnAhead = turnWithin(cr, bot.u, horizon);
   const boostable = sk.margin < 4 && turnAhead < 50 * DEG && sharpestWithin(cr, bot.u, horizon) * BOOST_SPEED <= 0.92 * MAX_TURN_RATE * DEG;
   const straight = turnAhead < 12 * DEG || boostable;

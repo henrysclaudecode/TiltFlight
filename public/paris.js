@@ -224,6 +224,32 @@ export function makeParisHitTest(paris, radius) {
     }
     return false;
   };
+  // Room around a point: distance to the nearest solid or the ground (capped at maxR).
+  test.clearance = (p, maxR = 40) => {
+    let best = Math.min(maxR, p.y - terrainAt(paris.terrain, p.x, p.z));
+    const seen = new Set();
+    for (let i = Math.floor((p.x - maxR) / CELL); i <= Math.floor((p.x + maxR) / CELL); i++) {
+      for (let j = Math.floor((p.z - maxR) / CELL); j <= Math.floor((p.z + maxR) / CELL); j++) {
+        const list = grid.get(i * 100000 + j);
+        if (!list) continue;
+        for (const idx of list) {
+          if (seen.has(idx)) continue;
+          seen.add(idx);
+          const s = solids[idx];
+          if (p.x < s.minX - best || p.x > s.maxX + best || p.z < s.minZ - best || p.z > s.maxZ + best) continue;
+          let d;
+          if (s.tree) d = Math.hypot(p.x - s.x, (p.y - s.y) * 1.4, p.z - s.z) - s.r;
+          else {
+            const dh = footprintDistanceRings(s.rings, p.x, p.z);
+            const dy = p.y > s.top ? p.y - s.top : (p.y < s.bottom ? s.bottom - p.y : 0);
+            d = Math.hypot(dh, dy);
+          }
+          if (d < best) best = Math.max(0, d);
+        }
+      }
+    }
+    return best;
+  };
   test.count = solids.length;
   return test;
 }

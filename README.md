@@ -6,12 +6,12 @@ phone to fly an orange-and-blue plane. Three modes:
 - **Free Flight:** fly over Paris (everything inside the Boulevard Périphérique, built from
   OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
 - **Time Trial:** race through 24 yellow rings and a gold finish gate on one of three
-  courses (Downtown Loop: Easy, Alley Run: Medium, Tower Gates: Hard; Medium and Hard squeeze between skyscraper pairs), against
-  a see-through ghost of your best run.
+  Paris courses (Seine Islands: Easy, round the Ile Saint-Louis; Opera & Vendome: Medium, down real streets
+  with a rooftop hairpin at the Opera; Montmartre Climb: Hard, narrow streets, the Sacre-Coeur and a dive
+  down the Rue des Martyrs), against a see-through ghost of your best run.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
   Rookie, Pro or Ace skill. Planes bump each other.
 
-Time Trial and Race still use a generated 4.8 km block city; their Paris courses are next.
 Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Tiles.
 
 ## What you need
@@ -103,11 +103,11 @@ switch), plus a Races tab, saved in the computer's browser.
 server.js              Web server + Socket.IO relay (HTTP for the screen, HTTPS for the phone)
 public/screen.html     Big-screen game page
 public/screen.js       Game: plane, flight model, rings, screens, HUD, records (Three.js)
-public/world.js        City layout and the three courses (no Three.js)
+public/world.js        Course paths and rings from corner points (no Three.js)
+public/paris-courses.js The three Paris courses (corner points in longitude/latitude + height)
 public/race.js         Shared flight physics, race rivals and bumps (no Three.js)
 tools/sim-race.mjs     Simulates rival-only races on every course and skill: `node tools/sim-race.mjs`
-public/city.json       The generated city (made by tools/build-city.mjs)
-tools/build-city.mjs   Regenerates city.json: run `node tools/build-city.mjs` after changing courses or city rules
+tools/course-check.mjs Checks the courses against the city: `node tools/course-check.mjs [id] [--fit] [--svg map.svg]`
 public/paris.js        Paris data: file readers, terrain height, crash test (no Three.js)
 public/paris-scene.js  Paris on screen: streams 1 km tiles around the camera, windows shader, trees
 public/paris-worker.js Builds a tile (buildings, roofs, domes, ground texture, trees) off the main thread

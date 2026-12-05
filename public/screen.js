@@ -1,14 +1,13 @@
 // Tilt Flight: big-screen game.
 // Free flight over Paris (OpenStreetMap), steered by tilting a phone.
-// Rings and Race still use the generated block city until their Paris courses arrive.
+// Free Flight, Rings and Race all happen in Paris (courses in paris-courses.js).
 import * as THREE from 'three';
 import { createParis } from './paris-scene.js';
-import {
-  buildCourses, cityFromRows, buildingDistance, seededRandom, RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS,
-} from './world.js';
+import { RING_RADIUS, RING_HIT_RADIUS, GATE_RADIUS, GATE_HIT_RADIUS } from './world.js';
+import { buildParisCourses } from './paris-courses.js';
 import {
   CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
-  stepPlane, makeHitTest, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
+  stepPlane, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
 } from './race.js';
 
 // ---------------------------------------------------------------------------
@@ -27,19 +26,18 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
-const BOUNDARY = 2470;            // past this the plane is steered back
-const RECORDS_KEY = 'tiltflight.records.v5';
+const RECORDS_KEY = 'tiltflight.records.v6';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
-const COURSE_VER = { downtown: 5, alley: 6, towers: 6 };
+const COURSE_VER = { seine: 1, vendome: 1, montmartre: 1 };
 
-// The city and courses changed: clear times and ghosts saved by older versions.
+// The game moved to Paris: clear times, ghosts and race results saved for the old city.
 try {
   Object.keys(localStorage)
-    .filter((k) => /^tiltflight\.(records|trial\.[a-z]+|ghost\.[a-z]+)\.v[1-4]$/.test(k)
-      || /^tiltflight\.(trial|ghost)\.(alley|towers)\.v5$/.test(k))
+    .filter((k) => /^tiltflight\.records\.v[1-5]$/.test(k)
+      || /^tiltflight\.(trial|ghost|race)\.(downtown|alley|towers)\./.test(k))
     .forEach((k) => localStorage.removeItem(k));
 } catch (_) { /* storage blocked */ }
 
@@ -76,92 +74,6 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// ---------------------------------------------------------------------------
-// Ground: a subtle checker so speed and height are easy to feel
-// ---------------------------------------------------------------------------
-function makeGroundTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#8c9096';
-  g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#858990';
-  g.fillRect(0, 0, 128, 128);
-  g.fillRect(128, 128, 128, 128);
-  g.strokeStyle = '#7b7f86';
-  g.lineWidth = 2;
-  g.strokeRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(100, 100); // 10000 m / 100 = 100 m per tile
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(10000, 10000),
-  new THREE.MeshLambertMaterial({ map: makeGroundTexture() }),
-);
-ground.rotation.x = -Math.PI / 2;
-const oldWorld = new THREE.Group(); // the generated block city (courses)
-scene.add(oldWorld);
-oldWorld.add(ground);
-
-// ---------------------------------------------------------------------------
-// City and courses: built from world.js (seeded, identical every run)
-// ---------------------------------------------------------------------------
-const courses = buildCourses();
-// The city is generated ahead of time (tools/build-city.mjs) and loaded here.
-const buildings = cityFromRows(await (await fetch('/city.json')).json());
-const TALLEST = Math.max(...buildings.filter((b) => !b.gateTower).map((b) => b.h));
-const CEILING = TALLEST * 0.8;
-const rand99 = seededRandom(99);
-
-(function addBuildings() {
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  geo.translate(0, 0.5, 0);
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const mesh = new THREE.InstancedMesh(geo, mat, buildings.length);
-  const m = new THREE.Matrix4();
-  const color = new THREE.Color();
-  const pos = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const scl = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  const place = (b) => {
-    pos.set(b.x, b.y0 || 0, b.z);
-    quat.setFromAxisAngle(up, b.rot || 0);
-    scl.set(b.w, b.h - (b.y0 || 0), b.d);
-    return m.compose(pos, quat, scl);
-  };
-  buildings.forEach((b, i) => {
-    mesh.setMatrixAt(i, place(b));
-    const shade = 0.62 + rand99() * 0.16;
-    color.setRGB(shade, shade, shade * 1.02);
-    mesh.setColorAt(i, color);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  mesh.instanceColor.needsUpdate = true;
-  oldWorld.add(mesh);
-
-  // Thin dark outlines on the edges make grey-on-grey readable.
-  const edges = new THREE.EdgesGeometry(geo);
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x4a4f57, transparent: true, opacity: 0.55 });
-  const positions = [];
-  const edgeArr = edges.attributes.position.array;
-  const v = new THREE.Vector3();
-  buildings.forEach((b) => {
-    place(b);
-    for (let k = 0; k < edgeArr.length; k += 3) {
-      v.set(edgeArr[k], edgeArr[k + 1], edgeArr[k + 2]).applyMatrix4(m);
-      positions.push(v.x, v.y, v.z);
-    }
-  });
-  const lineGeo = new THREE.BufferGeometry();
-  lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  oldWorld.add(new THREE.LineSegments(lineGeo, lineMat));
-})();
-
 // Paris: streamed in tiles around the camera (paris-scene.js).
 const parisWorld = await createParis(scene, renderer, { radius: PLANE_RADIUS });
 const PARIS = parisWorld.meta;
@@ -172,19 +84,13 @@ const PARIS_SPAWN = (() => {
   return { x: fx, y: parisWorld.terrainAt(fx, fz) + PARIS.spawn.y, z: fz, yaw: Math.atan2(-(tx - fx), -(tz - fz)) };
 })();
 const PARIS_VIEW = parisWorld.paris.meta.centre;
-let world = null;
-function setWorld(name) {
-  if (world === name) return;
-  world = name;
-  const paris = name === 'paris';
-  oldWorld.visible = !paris;
-  parisWorld.group.visible = paris;
-  scene.fog.near = paris ? 1300 : 500;
-  scene.fog.far = paris ? 5600 : 2600;
-  camera.far = paris ? 9000 : 5000;
-  camera.updateProjectionMatrix();
-}
-const inParis = () => world === 'paris';
+scene.fog.near = 1300;
+scene.fog.far = 5600;
+camera.far = 9000;
+camera.updateProjectionMatrix();
+const hits = parisWorld.hits; // crash test (buildings, trees, ground), shared with the rivals
+const courses = buildParisCourses(parisWorld.paris);
+courses.forEach((c) => prepareCourse(c, hits)); // room either side of each route, for the rivals
 await parisWorld.preload(new THREE.Vector3(PARIS_VIEW[0], 0, PARIS_VIEW[1]));
 await parisWorld.preload(new THREE.Vector3(PARIS_SPAWN.x, 0, PARIS_SPAWN.z));
 
@@ -281,7 +187,7 @@ function updateDebris(dt) {
     d.life -= dt;
     d.v.y -= 25 * dt;
     d.mesh.position.addScaledVector(d.v, dt);
-    const gy = inParis() ? parisWorld.terrainAt(d.mesh.position.x, d.mesh.position.z) + 0.3 : 0.3;
+    const gy = parisWorld.terrainAt(d.mesh.position.x, d.mesh.position.z) + 0.3;
     if (d.mesh.position.y < gy) {
       d.mesh.position.y = gy;
       d.v.multiplyScalar(0.4);
@@ -354,10 +260,6 @@ function forwardVector(yaw, pitch, out = new THREE.Vector3()) {
   return out.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
 }
 
-// Crash test against the city (shared with the rivals).
-const hits = makeHitTest(buildings);
-courses.forEach((c) => prepareCourse(c, hits)); // room either side of each route, for the rivals
-
 // Smooth response curve: fine control near centre, a soft approach to full
 // bank (no hard wall), so every degree of phone rotation still matters.
 function turnCurve(x) {
@@ -375,19 +277,16 @@ function stepFlight(dt) {
   flight.notice = null;
 
   // Boundary: steer back toward the city centre.
-  const paris = inParis();
-  const outside = paris ? parisWorld.outside(flight.pos.x, flight.pos.z) > PARIS_BOUNDARY
-    : Math.abs(flight.pos.x) > BOUNDARY || Math.abs(flight.pos.z) > BOUNDARY;
-  if (outside && !(!paris && gameMode === 'free' && flight.time < 6 && flight.pos.z > 0 && Math.abs(flight.yaw) < 0.4)) {
-    const towardCentre = paris ? Math.atan2(flight.pos.x - PARIS_VIEW[0], flight.pos.z - PARIS_VIEW[1]) : Math.atan2(flight.pos.x, flight.pos.z);
+  if (parisWorld.outside(flight.pos.x, flight.pos.z) > PARIS_BOUNDARY) {
+    const towardCentre = Math.atan2(flight.pos.x - PARIS_VIEW[0], flight.pos.z - PARIS_VIEW[1]);
     const diff = wrapAngle(towardCentre - flight.yaw);
     rollTarget = clamp(-diff / DEG * 1.5, -MAX_BANK, MAX_BANK) * DEG;
     rollAssisted = false;
     flight.notice = { text: 'Turning back', info: true };
   }
 
-  // Ceiling (no climbing above 80% of the tallest building) is handled in stepPlane.
-  const ceiling = paris ? PARIS_CEILING : CEILING;
+  // Ceiling (above the Eiffel Tower's tip) is handled in stepPlane.
+  const ceiling = PARIS_CEILING;
   if (flight.pos.y >= ceiling - 4) flight.notice = { text: 'Max altitude', info: false };
 
   prevPos.copy(flight.pos);
@@ -400,7 +299,7 @@ function stepFlight(dt) {
   flight.time += dt;
 
   // Crash checks.
-  if ((paris ? parisWorld.hits : hits)(flight.pos)) crash();
+  if (hits(flight.pos)) crash();
 }
 
 function syncPlane() {
@@ -428,7 +327,7 @@ function placeChaseCamera(snap, dt = 0.016) {
     camera.position.lerp(camTarget, 1 - Math.exp(-5 * dt));
     camLook.lerp(look, 1 - Math.exp(-8 * dt));
   }
-  const floor = inParis() ? parisWorld.terrainAt(camera.position.x, camera.position.z) + 2 : 2;
+  const floor = parisWorld.terrainAt(camera.position.x, camera.position.z) + 2;
   if (camera.position.y < floor) camera.position.y = floor;
   camera.up.set(Math.sin(flight.roll) * 0.18, 1, 0).normalize();
   camera.lookAt(camLook);
@@ -440,15 +339,9 @@ function orbitCamera(dt) {
   if (camHold) { camera.position.copy(camHold[0]); camera.up.set(0, 1, 0); camera.lookAt(camHold[1]); return; }
   orbitAngle += dt * 0.05;
   camera.up.set(0, 1, 0);
-  if (inParis()) {
-    const [cx, cz] = PARIS_VIEW;
-    camera.position.set(cx + Math.sin(orbitAngle) * 2600, 720, cz + Math.cos(orbitAngle) * 2600);
-    camera.lookAt(cx, 60, cz);
-    return;
-  }
-  const r = 1900;
-  camera.position.set(Math.sin(orbitAngle) * r, 480, Math.cos(orbitAngle) * r);
-  camera.lookAt(0, 40, 0);
+  const [cx, cz] = PARIS_VIEW;
+  camera.position.set(cx + Math.sin(orbitAngle) * 2600, 720, cz + Math.cos(orbitAngle) * 2600);
+  camera.lookAt(cx, 60, cz);
 }
 
 // ---------------------------------------------------------------------------
@@ -731,7 +624,6 @@ function setState(next) {
     showRings();
   }
   if (next === 'courses' && coursesForRace) { course = null; endRace(); showRings(); }
-  setWorld(onCourse() ? 'old' : 'paris');
   sendMode();
 }
 
@@ -940,12 +832,13 @@ function startCentering(resume) {
     if (gameMode === 'race') {
       const slot = Math.floor(Math.random() * 4); // random grid spot
       resetFlight(gridSpot(course, slot));
-      race = createRace(course, rivalSkill, { hits, ceiling: CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight });
+      race = createRace(course, rivalSkill, { hits, ceiling: PARIS_CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight });
       syncRivals();
     } else {
       resetFlight(gameMode === 'trial' ? course.spawn : PARIS_SPAWN);
     }
     showRings();
+    parisWorld.preload(new THREE.Vector3(flight.pos.x, 0, flight.pos.z)); // stream the start area in first
   }
   setState('center');
 }
@@ -1451,7 +1344,7 @@ function frame() {
   if (RUN_VIEW_STATES.includes(state)) updateHud();
   if (state !== 'flight') hud.arrow.classList.add('hidden');
 
-  if (inParis()) parisWorld.update(camera.position);
+  parisWorld.update(camera.position);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -1461,15 +1354,15 @@ requestAnimationFrame(frame);
 window.__tiltFlight = {
   get state() { return state; },
   get flight() { return { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z, yaw: flight.yaw, pitch: flight.pitch, roll: flight.roll, speed: flight.speed, boost: flight.boost, time: flight.time }; },
-  get ceiling() { return inParis() ? PARIS_CEILING : CEILING; },
-  get world() { return world; },
+  get ceiling() { return PARIS_CEILING; },
+  get world() { return 'paris'; },
   get render() { const r = renderer.info.render; return { triangles: r.triangles, calls: r.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }; },
   get paris() { return { ...parisWorld.stats(), solids: parisWorld.hits.count, spawn: PARIS_SPAWN, ground: parisWorld.terrainAt(flight.pos.x, flight.pos.z), crash: parisWorld.hits(flight.pos) }; },
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
   get input() { return { ...input }; },
-  buildingCount: buildings.length,
+  buildingCount: hits.count,
   get trial() { return { mode: gameMode, course: course && course.id, ringIndex, rewinds, total: course ? course.rings.length : 0 }; },
   get race() {
     if (!race) return null;

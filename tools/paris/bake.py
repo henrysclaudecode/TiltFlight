@@ -236,6 +236,7 @@ print('drawn volumes', len(keep))
 
 records = defaultdict(list)
 stats = defaultdict(int)
+vols = []
 for oid, t, p, is_part in keep:
     b = t.get('building') if t.get('building') not in (None, 'no') else (t.get('building:part') or 'yes')
     area_real = p.area / (S * S)
@@ -347,13 +348,57 @@ for oid, t, p, is_part in keep:
         rc = tuple(int(g + (c - g) * keep) for c in rc)
     roof_rgb = mix(rbase, rc, 0.8) if rc else rbase
     flags = 0 if (b in RELIGIOUS or b in INDUSTRIAL or b in LOWTYPES or shape == DOME and is_part and wall < 6) else 1
-    # base on the terrain
+    vols.append(dict(oid=oid, b=b, p=p, part=is_part, wall=wall, minh=minh, rh=rh, shape=shape, flags=flags,
+                     wall_rgb=wall_rgb, roof_rgb=roof_rgb))
+
+# Every volume stands on something: parts share their building's ground level,
+# and a part that starts above the ground (a dome on its drum, an upper storey)
+# reaches down to the top of whatever is under it, or to the ground.
+def ground_of(p):
     pts = list(p.exterior.coords)[:-1]
-    base_y = min(terrain_at(x, z) for x, z in pts[:: max(1, len(pts) // 12)]) - 0.5
+    return min(terrain_at(x, z) for x, z in pts[:: max(1, len(pts) // 12)]) - 0.5
+otree = STRtree([p for _, _, p in outlines])
+for v in vols:
+    p = v['p']
+    v['base'] = None
+    if v['part']:
+        c = p.representative_point()
+        hosts = [outlines[i][2] for i in otree.query(c) if outlines[i][2].contains(c)]
+        if hosts:
+            v['base'] = ground_of(max(hosts, key=lambda h: h.area))
+    if v['base'] is None:
+        v['base'] = ground_of(p)
+vtree = STRtree([v['p'] for v in vols])
+lifted = dropped = 0
+for k, v in enumerate(vols):
+    if v['minh'] <= 0 or v['b'] == 'roof':
+        continue
+    p = v['p']
+    support = 0.0
+    for i in vtree.query(p):
+        if i == k:
+            continue
+        w = vols[i]
+        top = w['wall'] + (w['rh'] if w['shape'] == FLAT else 0) + (w['base'] - v['base']) / S
+        if top > v['minh'] + 1.0 or top <= support:
+            continue
+        if w['p'].intersection(p).area >= 0.25 * p.area:
+            support = top
+    if support < v['minh'] - 0.3:
+        if support > 0:
+            lifted += 1
+        else:
+            dropped += 1
+        v['minh'] = max(0.0, support - 0.3)
+print('floating parts fixed:', lifted, 'reach down to what is under them,', dropped, 'reach the ground')
+
+for v in vols:
+    p = v['p']
+    pts = list(p.exterior.coords)[:-1]
     rings = [pts] + [list(r.coords)[:-1] for r in p.interiors if len(r.coords) >= 4]
-    u16 = lambda v: max(0, min(65535, int(round(v * S * 10))))
-    rec = struct.pack('<hHHHBB3B3BB', int(round(base_y * 10)), u16(max(1.0, wall)), u16(minh), u16(max(0.0, rh)),
-                      shape, flags, *wall_rgb, *roof_rgb, len(rings))
+    u16 = lambda x: max(0, min(65535, int(round(x * S * 10))))
+    rec = struct.pack('<hHHHBB3B3BB', int(round(v['base'] * 10)), u16(max(1.0, v['wall'])), u16(v['minh']), u16(max(0.0, v['rh'])),
+                      v['shape'], v['flags'], *v['wall_rgb'], *v['roof_rgb'], len(rings))
     for ring in rings:
         rec += struct.pack('<H', len(ring)) + b''.join(struct.pack('<hh', int(round(x / Q)), int(round(z / Q))) for x, z in ring)
     c = p.representative_point()

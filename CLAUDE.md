@@ -27,8 +27,8 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
 - Game code: public/screen.js (controls at top); flight physics + race rivals: public/race.js (tuning at top); controller: public/controller.js
 - After changing rivals, the courses or the city, run `node tools/sim-race.mjs 4` (rival-only races, a few seconds): every rival should finish with few crashes.
-- City: public/world.js holds courses + city rules; the layout is baked into public/city.json by `node tools/build-city.mjs` (~4 min). Re-run it after changing courses or city rules, and commit city.json.
-- Paris (Free Flight): baked from OpenStreetMap into public/paris/ by tools/paris/. Rebuild (needs `pip install osmium shapely scipy numpy pillow`):
+- Courses: public/paris-courses.js (corner points as lon/lat + height above ground). After changing one, run `node tools/course-check.mjs <id>` (no CRASH, room ideally >= 5 m; `--fit` nudges corners, `--svg map.svg` draws it) and then sim-race.
+- Paris (the whole game): baked from OpenStreetMap into public/paris/ by tools/paris/. Rebuild (needs `pip install osmium shapely scipy numpy pillow`):
   1. download https://download.bbbike.org/osm/bbbike/Paris/Paris.osm.pbf and the terrarium z14 tiles for the box (see bake.py)
   2. `python3 tools/paris/extract.py Paris.osm.pbf paris.pickle` (~5 min), then `python3 tools/paris/bake.py paris.pickle <terrarium dir>` (~1 min)
   Colours were checked against Google Earth; keep water blue.

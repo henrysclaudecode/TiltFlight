@@ -18,7 +18,7 @@ export async function createParis(scene, renderer, { radius }) {
   const hits = makeParisHitTest(paris, radius);
 
   const group = new THREE.Group();
-  group.visible = false;
+  group.visible = true;
   scene.add(group);
 
   // Beyond the map: plain ground, a little below the city.
