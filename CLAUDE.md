@@ -51,7 +51,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   round the hit point) = mirrored (-10%), head-on = shoved back, heading kept, speed 0, then P.startAccel (~3 s) until near cruise (p.fromStop).
   Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right):
   loop of LOOP_RADIUS 12 m at any speed, camera watching from the chase distance (never pulls back); dodge roll = DODGE_SIDE 18 m sideways in 0.8 s and stays on the new line (the camera slides with it 1:1, camCarry), 1 s cooldown (flight time);
-  the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are per plane (Classic keeps the old ghost key).
+  the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are saved per plane (Classic keeps the old ghost key), and a time trial races your fastest ghost in any plane (loadBestGhost, drawn as that plane; results say "Ghost (Stealth)").
 - LOOK BACK (phone, hold; input[4] -> input.look): placeChaseCamera puts the camera ahead of the plane looking back (snaps on change; carried with the plane each frame so lag cannot drop it behind at boost speed), HUD says "Looking back". Any mode.
 - Takeoff / landing (Free Flight only): public/runway.js (the Champ de Mars strip on the tower <-> Ecole Militaire axis, STRIP_FROM..STRIP_TO game m).
   screen.js stepGround (roll: boost accelerates, lift off at 0.85x cruise with the phone tilted back; landed: brake to a stop) and touchdown()

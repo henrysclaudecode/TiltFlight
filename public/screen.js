@@ -856,9 +856,18 @@ let ghostOn = (() => { try { return localStorage.getItem(GHOST_SETTING_KEY) !== 
 let ghost = null; // { t, f: [x,y,z,yaw,pitch,roll, ...] every GHOST_SAMPLE s, rings: [time at each ring] }
 let rec = null;   // the run being recorded, same shape
 
-function loadGhost(id) {
+// The ghost you race: your fastest run on this course in any plane (ghost.plane says which model to draw).
+function loadBestGhost(id) {
+  let best = null;
+  for (const pid of Object.keys(PLANES)) {
+    const g = loadGhost(id, pid);
+    if (g && (!best || g.t < best.t)) best = Object.assign(g, { plane: pid });
+  }
+  return best;
+}
+function loadGhost(id, pid = planeId) {
   try {
-    const g = JSON.parse(localStorage.getItem(ghostKey(id)) || 'null');
+    const g = JSON.parse(localStorage.getItem(ghostKey(id, pid)) || 'null');
     return g && typeof g.t === 'number' && Array.isArray(g.f) && Array.isArray(g.rings) ? g : null;
   } catch (_) {
     return null;
@@ -1237,7 +1246,7 @@ function renderOver() {
     const diff = lastRun.time - lastRun.ghostTime;
     const rows = [
       { who: 'You', t: lastRun.time, gap: `${diff <= 0 ? '−' : '+'}${Math.abs(diff).toFixed(1)} s`, you: true },
-      { who: 'Ghost', t: lastRun.ghostTime, gap: '' },
+      { who: lastRun.ghostPlane && lastRun.ghostPlane !== planeId && PLANES[lastRun.ghostPlane] ? `Ghost (${PLANES[lastRun.ghostPlane].name || lastRun.ghostPlane})` : 'Ghost', t: lastRun.ghostTime, gap: '' },
     ].sort((x, y) => x.t - y.t);
     board.innerHTML = rows.map((r, i) => `<li class="${r.you ? 'you' : 'ghost'}"><span class="rank">${i + 1}.</span>`
       + `<span class="who">${r.who}</span><span class="time">${formatTime(r.t)}</span>`
@@ -1358,8 +1367,9 @@ function startCentering(resume) {
   if (!resume) {
     ringIndex = 0;
     rewinds = 0;
-    ghost = gameMode === 'trial' ? loadGhost(course.id) : null;
-    setModel(ghostPlane, planeId, ghostModel(planeId));
+    ghost = gameMode === 'trial' ? loadBestGhost(course.id) : null;
+    const gp = ghost ? ghost.plane : planeId;
+    setModel(ghostPlane, gp, ghostModel(gp));
     rec = gameMode === 'trial' ? { t: 0, f: [], rings: [] } : null;
     endRace();
     if (gameMode === 'race') {
@@ -1482,7 +1492,7 @@ function finishTrial() {
     saveGhost(course.id, rec);
   }
   if (best) audio.newRecord();
-  lastRun = { time: flight.time, crashed: false, finished: true, best, rewinds, ghostTime: racingGhost() ? ghost.t : null };
+  lastRun = { time: flight.time, crashed: false, finished: true, best, rewinds, ghostTime: racingGhost() ? ghost.t : null, ghostPlane: racingGhost() ? ghost.plane : null };
   overIndex = 0;
   setState('over');
 }
@@ -2009,6 +2019,7 @@ window.__tiltFlight = {
   ground(x, z) { return parisWorld.terrainAt(x, z); },
   setPlane(id) { if (PLANES[id]) { planeId = id; usePlane(); renderMenu(); } },
   trick(kind, dir) { startTrick(kind, dir); },
+  startTrial(id) { const c = courses.find((x) => x.id === id); if (c) startTrial(c); },
   showCourse(id) { ringGroups.forEach(({ group, meshes }, k) => { group.visible = k === id; meshes.forEach((m) => { m.visible = true; m.material.opacity = 1; }); }); }, // test: rings on view
   get audio() { return { running: audio.running, volumes: audio.volumes, loaded: audio.loaded }; },
   get graphics() { return 'high'; },
@@ -2025,7 +2036,7 @@ window.__tiltFlight = {
   },
   get rivalSkill() { return rivalSkill; },
   setRaceTime(t) { if (race) race.t = t; }, // test: jump the race clock
-  get ghost() { return { on: ghostOn, has: !!ghost, visible: ghostPlane.visible, t: ghost && ghost.t, x: ghostPlane.position.x, z: ghostPlane.position.z, frames: rec ? rec.f.length / 6 : 0 }; },
+  get ghost() { return { on: ghostOn, has: !!ghost, plane: ghost && ghost.plane, visible: ghostPlane.visible, t: ghost && ghost.t, x: ghostPlane.position.x, z: ghostPlane.position.z, frames: rec ? rec.f.length / 6 : 0 }; },
   courses: courses.map((c) => ({ id: c.id, rings: c.rings.map((r) => ({ pos: r.pos, normal: r.normal, gate: r.gate })) })),
   // Test only: place the plane (used to check ring detection without flying).
   teleport(x, y, z, yaw) { flight.pos.set(x, y, z); flight.yaw = yaw; flight.pitch = 0; flight.roll = 0; syncPlane(); },
