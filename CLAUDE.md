@@ -55,7 +55,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Trees hit where they're drawn: paris.js treeSolid/treeDist (crown ellipsoid + trunk), hit when closer than radius * 0.6.
 - Trees left out: public/tree-clear.js, made by `node tools/clear-trees.mjs` (Seine ring corridor, the courses' flight lines except the Canopy Run, the strip); forEachTree skips them everywhere.
 - Canopy Run (canopy): its dense points come from `tools/plan-route.mjs` (heading-aware A* threading the trees; command in its header, room 13 so rivals don't clip trees). Re-plan rather than hand-edit.
-- Free Flight bots: public/freebots.js (no Three.js; screen.js runFreeBots/syncFreeBots draws them, models made lazily within 1.5 km). Main menu row Bots
+- Free Flight bots: public/freebots.js (no Three.js; screen.js runFreeBots/syncFreeBots draws them, models made lazily within 1.5 km). Free Flight settings screen (main menu > Free Flight: Start, Bots, Back) has the Bots row
   (localStorage tiltflight.bots.v1). 50 bots, personalities in PERSONALITIES; collisions and attacks only within 1.5 km of you (fb.near).
   Strip use: one at a time (queue, parked bots first, landings before takeoffs), never while you're on the ground or LAND is on.
   Check with `node tools/sim-freebots.mjs 5` (crashes into the city, landings, takeoffs, attacks; and `--still` = you on the strip: no strip use).

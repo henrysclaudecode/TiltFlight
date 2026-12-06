@@ -1046,12 +1046,12 @@ let overIndex = 0;
 let countdownTimer = null;
 let crashTimer = null;
 
-const panels = ['ui-title', 'ui-menu', 'ui-courses', 'ui-records', 'ui-center', 'ui-over', 'ui-paused'];
+const panels = ['ui-title', 'ui-menu', 'ui-free', 'ui-courses', 'ui-records', 'ui-center', 'ui-over', 'ui-paused'];
 const RUN_VIEW_STATES = ['countdown', 'flight', 'crashing', 'rewinding'];
 
 function controllerMode(s) {
   switch (s) {
-    case 'menu': case 'courses': case 'records': case 'over': return 'menu';
+    case 'menu': case 'free': case 'courses': case 'records': case 'over': return 'menu';
     case 'center': return 'center';
     case 'countdown': case 'crashing': case 'rewinding': return 'wait';
     case 'flight': return onCourse() ? 'trial' : 'flight'; // races use the trial controls (Rewind)
@@ -1063,7 +1063,7 @@ function setState(next) {
   state = next;
   if (next === 'center') sendPlane();
   const visible = {
-    title: 'ui-title', menu: 'ui-menu', courses: 'ui-courses', records: 'ui-records',
+    title: 'ui-title', menu: 'ui-menu', free: 'ui-free', courses: 'ui-courses', records: 'ui-records',
     center: 'ui-center', over: 'ui-over', paused: 'ui-paused',
   }[next];
   panels.forEach((id) => $(id).classList.toggle('hidden', id !== visible));
@@ -1073,10 +1073,11 @@ function setState(next) {
   $('hud').classList.toggle('race', gameMode === 'race');
   if (next !== 'countdown' && next !== 'rewinding') $('ui-countdown').classList.add('hidden');
 
-  audio.music(['title', 'menu', 'courses', 'records', 'over', 'center'].includes(next) && !(next === 'center' && resumeAfterCenter));
+  audio.music(['title', 'menu', 'free', 'courses', 'records', 'over', 'center'].includes(next) && !(next === 'center' && resumeAfterCenter));
   audio.pause(next === 'paused');
   if (next === 'menu') renderMenu();
   if (next === 'courses') renderCourses();
+  if (next === 'free') renderFree();
   if (next === 'records') renderRecords();
   if (next === 'over') renderOver();
   if (next === 'center') {
@@ -1084,7 +1085,7 @@ function setState(next) {
       : (gameMode === 'trial' ? `${course.name} · ${course.difficulty}` : 'Free Flight');
     $('center-resume-note').textContent = resumeAfterCenter ? 'Your run is paused and will continue after the countdown.' : '';
   }
-  if (['menu', 'records', 'title'].includes(next) || (next === 'courses' && !coursesForRace)) {
+  if (['menu', 'free', 'records', 'title'].includes(next) || (next === 'courses' && !coursesForRace)) {
     gameMode = 'free';
     course = null;
     endRace();
@@ -1115,9 +1116,7 @@ function medal(place) {
 
 function renderMenu() {
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
-  $('menu-bots').textContent = botsOn ? 'On' : 'Off';
   $('menu-plane').textContent = planeName(planeId);
-  $('menu-plane-tag').textContent = PLANES[planeId].tag;
   highlight('menu-options', menuIndex);
 }
 
@@ -1282,7 +1281,14 @@ let botsOn = (() => { try { return localStorage.getItem(BOTS_KEY) === 'on'; } ca
 function toggleBots() {
   botsOn = !botsOn;
   try { localStorage.setItem(BOTS_KEY, botsOn ? 'on' : 'off'); } catch (_) { /* storage blocked */ }
-  renderMenu();
+  renderFree();
+}
+// The Free Flight settings screen (main menu > Free Flight): Start, Bots, Back.
+let freeIndex = 0;
+function renderFree() {
+  $('free-bots').textContent = botsOn ? 'On' : 'Off';
+  $('free-bots-help').textContent = botsOn ? 'About 50 other planes fly round Paris. Hunters and Bullies will come after you.' : 'Just you and the city.';
+  highlight('free-options', freeIndex);
 }
 let freeBots = null;
 const botHolders = []; // one model holder per bot, made the first time it comes near
@@ -1499,7 +1505,7 @@ function moveIndex(name, index, count) {
 }
 
 function onButton(name) {
-  if (['menu', 'courses', 'records', 'over', 'center'].includes(state)) audio.ui(name === 'ok' ? 'select' : 'move');
+  if (['menu', 'free', 'courses', 'records', 'over', 'center'].includes(state)) audio.ui(name === 'ok' ? 'select' : 'move');
   switch (state) {
     case 'menu': {
       const items = $('menu-options').children;
@@ -1512,9 +1518,8 @@ function onButton(name) {
         changePlane(name === 'left' ? -1 : 1);
         return;
       }
-      if (current === 'bots' && (name === 'left' || name === 'right' || name === 'ok')) { toggleBots(); return; }
       if (name === 'ok') {
-        if (current === 'free') startFree();
+        if (current === 'free') { freeIndex = 0; setState('free'); }
         if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
         if (current === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
         if (current === 'records') { recRow = 0; setState('records'); }
@@ -1524,6 +1529,14 @@ function onButton(name) {
       }
       menuIndex = moveIndex(name, menuIndex, items.length);
       renderMenu();
+      break;
+    }
+    case 'free': { // Free Flight settings: Start, Bots, Back
+      const action = $('free-options').children[freeIndex].dataset.action;
+      if (action === 'bots' && (name === 'left' || name === 'right' || name === 'ok')) { toggleBots(); return; }
+      if (name === 'ok') { if (action === 'start') startFree(); else setState('menu'); return; }
+      if (name === 'up' || name === 'down') freeIndex = moveIndex(name, freeIndex, 3);
+      highlight('free-options', freeIndex);
       break;
     }
     case 'courses': {

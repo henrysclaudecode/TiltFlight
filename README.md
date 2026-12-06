@@ -23,7 +23,7 @@ Three modes:
   The Eiffel Tower (fly under its arches), Arc de Triomphe (fly through), Notre-Dame, Sacre-Coeur,
   the Louvre pyramid and the Tour Montparnasse are hand-made.
   Stone quays and moored boats line the Seine; the sky has clouds, with the hills round Paris and La Défense on the horizon.
-  **Bots** (main menu, On/Off): about 50 other planes fly round Paris going places like people do (sights,
+  **Bots** (On/Off on the Free Flight screen before you start): about 50 other planes fly round Paris going places like people do (sights,
   boulevards, the river), and some land on the strip and take off again. Sightseers, Speedsters, Show-offs
   (loops and rolls), Bullies (Fatso, they chase and ram) and Hunters (fast and high, they try to hit you; a red
   "Hunter on your tail!" and an arrow warn you). Others only go for you if you're close in front of them, and
