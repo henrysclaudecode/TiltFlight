@@ -25,7 +25,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 
 ## Project
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
-- Phone flight screen: Escape top-left, Recenter top-centre (the Connected status hides in flight while connected).
+- Phone flight screen: Escape top-left, Recenter top-centre, right under the Connected status.
 - Game code: public/screen.js (controls at top); flight physics + race rivals: public/race.js (tuning at top); controller: public/controller.js
 - After changing rivals, the courses or the city, run `node tools/sim-race.mjs 4` (rival-only races, a few seconds): every rival should finish with few crashes.
 - Courses: public/paris-courses.js (corner points as lon/lat + height above ground). After changing one, run `node tools/course-check.mjs <id>` (no CRASH, room ideally >= 5 m; `--fit` nudges corners, `--svg map.svg` draws it) and then sim-race.

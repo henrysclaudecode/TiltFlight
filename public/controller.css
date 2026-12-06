@@ -87,8 +87,6 @@ p { margin: 0; }
 }
 #status.connected .dot { background: var(--green); }
 #status.connecting .dot { background: #f5a524; }
-/* in flight the Recenter button sits top-centre; the status only shows there when something is wrong */
-body:has(#screen-flight.active) #status.connected { display: none; }
 
 /* Menu ---------------------------------------------------------------- */
 #screen-menu {
@@ -157,7 +155,7 @@ body:has(#screen-flight.active) #status.connected { display: none; }
 }
 .small-btn:active { background: var(--line); color: var(--text); }
 #escape-btn { left: max(14px, env(safe-area-inset-left)); }
-#recenter-btn { left: 50%; transform: translateX(-50%); }
+#recenter-btn { left: 50%; transform: translateX(-50%); top: calc(max(8px, env(safe-area-inset-top)) + 22px); } /* right under the Connected status */
 
 .tilt-view {
   position: relative;
