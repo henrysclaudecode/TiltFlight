@@ -43,11 +43,15 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   The hit test takes a per-call radius (grid built with MAX_PLANE_RADIUS). Fatso bounces (race.js bounce) instead of crashing.
   Rival planes per course and skill: race.js RIVAL_PLANES, chosen from `node tools/sim-race.mjs 3 --compare` (Stealth on the Marais, Fatso on the Canopy Run).
   `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (it bounces, so tight spots stay flyable; trees don't count for it).
+  Balance circle: Stealth beats Classic (speed), Fatso beats Stealth (slipstream: race.js draftSpeed, P.draft; within 40 m behind a faster plane
+  it's pulled to 15% faster than it, applied as p.draft in stepPlane, for rivals and the player; rams steal 20-40% by the victim's speed),
+  Classic beats Fatso (Fatso turns 8% wider; the Seine and the tower). Check mixed lineups, not just --compare (which has no one to draft).
   Fatso: Classic cruise, boost +55%; race.js bounce(): ground/roof = up and on (-10%), glancing wall (< 45 deg, normal from probes
   round the hit point) = mirrored (-10%), head-on = shoved back, heading kept, speed 0, then P.startAccel (~3 s) until near cruise (p.fromStop).
   Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right):
   loop of LOOP_RADIUS 12 m at any speed, camera watching from the chase distance (never pulls back); dodge roll = DODGE_SIDE 18 m sideways in 0.8 s, 1 s cooldown (flight time);
   the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are per plane (Classic keeps the old ghost key).
+- LOOK BACK (phone, hold; input[4] -> input.look): placeChaseCamera puts the camera ahead of the plane looking back (snaps on change), HUD says "Looking back". Any mode.
 - Takeoff / landing (Free Flight only): public/runway.js (the Champ de Mars strip on the tower <-> Ecole Militaire axis, STRIP_FROM..STRIP_TO game m).
   screen.js stepGround (roll: boost accelerates, lift off at 0.85x cruise with the phone tilted back; landed: brake to a stop) and touchdown()
   (on the strip, slider at the bottom, no boost, sink < 7 m/s, bank < 15 deg). Free Flight times save only after a landing. LAND (phone btn 'land')
@@ -58,6 +62,8 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Free Flight bots: public/freebots.js (no Three.js; screen.js runFreeBots/syncFreeBots draws them, models made lazily within 1.5 km). Free Flight settings screen (main menu > Free Flight: Start, Bots, Back) has the Bots row
   (localStorage tiltflight.bots.v1). 50 bots, personalities in PERSONALITIES; collisions and attacks only within 1.5 km of you (fb.near).
   Strip use: one at a time (queue, parked bots first, landings before takeoffs), never while you're on the ground or LAND is on.
+  Your hits are forgiving: YOUR_REACH 14 m when it's head-on or your nose is hitting (bots on you: normal ~7 m reach).
+  Markers (screen.js updateBotMarks, #bot-marks): diamond + distance over the 10 nearest bots within 700 game m, red when a hunter/bully is after you.
   Check with `node tools/sim-freebots.mjs 5` (crashes into the city, landings, takeoffs, attacks; and `--still` = you on the strip: no strip use).
   Fatso smashes trees (hit test opts { smash: true }, hits.onSmash, paris-scene knockTree/resetTrees; reset in screen.js endRace and createRace).
 - Races end at race.js RACE_LIMIT (600 s): race.timeUp, unfinished = DNF.

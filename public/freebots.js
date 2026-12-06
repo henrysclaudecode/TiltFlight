@@ -22,7 +22,8 @@ import { seededRandom } from './world.js';
 
 export const BOT_COUNT = 50;
 const DEG = Math.PI / 180;
-const THROTTLE_TOP = 1.9; // as the player's Free Flight throttle: top cruise = 1.9x the plane's cruise
+const THROTTLE_TOP = 1.9;
+export const YOUR_REACH = 14; // m: how close your nose has to get to a bot to hit it (normal plane-to-plane is ~7 m) // as the player's Free Flight throttle: top cruise = 1.9x the plane's cruise
 
 export const PERSONALITIES = {
   sightseer: { label: 'Sightseer', n: 20, planes: ['classic', 'classic', 'classic', 'stealth', 'fatso'], speed: [1.0, 1.25], agl: [35, 90], boost: 0.02, land: 0.18, attack: 'near' },
@@ -409,17 +410,23 @@ function collide(fb, you) {
       if (A.ground && B.ground) continue;
       const dx = B.p.pos.x - A.p.pos.x; const dy = B.p.pos.y - A.p.pos.y; const dz = B.p.pos.z - A.p.pos.z;
       const reach = (A.plane.radius + B.plane.radius) * 1.15;
-      if (Math.abs(dx) > reach || Math.abs(dz) > reach || Math.abs(dy) > reach) continue;
+      // your hits are forgiving: your nose counts from YOUR_REACH away (bots hitting you still need the normal reach)
+      const far = A.you || B.you ? Math.max(reach, YOUR_REACH) : reach;
+      if (Math.abs(dx) > far || Math.abs(dz) > far || Math.abs(dy) > far) continue;
       const d = Math.hypot(dx, dy, dz);
-      if (d > reach) continue;
+      if (d > far) continue;
       const key = `${A.you ? 'y' : A.bot.id}-${B.you ? 'y' : B.bot.id}`;
       if ((fb.pairCool.get(key) || 0) > fb.t) continue;
-      fb.pairCool.set(key, fb.t + 1);
       const ux = dx / (d || 1); const uy = dy / (d || 1); const uz = dz / (d || 1);
       const fA = nose(A.p); const fB = nose(B.p);
       const nA = fA.x * ux + fA.y * uy + fA.z * uz;    // A's nose towards B
       const nB = -(fB.x * ux + fB.y * uy + fB.z * uz); // B's nose towards A
       const headOn = nA > 0.5 && nB > 0.5 && fA.x * fB.x + fA.y * fB.y + fA.z * fB.z < -0.3;
+      if (d > reach) { // only in your forgiving reach: counts if it's head-on or your nose is the one hitting
+        const youNose = A.you ? nA : nB; const botNose = A.you ? nB : nA;
+        if (!headOn && !(youNose > 0.5 && youNose >= botNose)) continue;
+      }
+      fb.pairCool.set(key, fb.t + 1);
       const canCrash = (victim, hitter) => !victim.plane.invincible || hitter.top;
       const bump = (E, sx, sy, sz) => {
         const k = 9;

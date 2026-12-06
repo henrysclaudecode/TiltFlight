@@ -8,7 +8,7 @@ import { buildParisCourses } from './paris-courses.js';
 import { createAudio } from './audio.js';
 import { createHorizon, HAZE } from './horizon.js';
 import {
-  CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
+  draftSpeed, CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
   stepPlane, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
   PLANES, PLANE_ORDER, MAX_PLANE_RADIUS, bounce, RACE_LIMIT,
 } from './race.js';
@@ -451,7 +451,7 @@ const flight = {
   notice: null,
 };
 
-const input = { roll: 0, pitch: 0, boost: false, throttle: 0 };
+const input = { roll: 0, pitch: 0, boost: false, throttle: 0, look: false };
 // Free Flight throttle (phone slider): from the plane's cruise to 1.9x it (Classic 50-95 m/s);
 // boost stays the plane's boost ratio above it (Classic 70%, Stealth 85%, Fatso 55%).
 const THROTTLE_TOP = 1.9;
@@ -544,6 +544,9 @@ function stepFlight(dt) {
   const free = gameMode === 'free';
   const cruise = free ? freeCruise() : P.cruise;
   if (free) flight.topCruise = Math.max(flight.topCruise || 0, cruise);
+  // Fatso's slipstream behind a faster rival or bot (race.js draftSpeed)
+  flight.draft = !P.draft ? 0 : draftSpeed(flight, race ? race.bots.map((b) => b.status === 'race' && b.p)
+    : (freeBots ? freeBots.bots.map((b) => b.near && botVisible(b) && b.p) : []));
   if (flight.trick) stepTrick(dt, ceiling);
   else stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost, cruise: free ? cruise : 0, boostSpeed: free ? cruise * (P.boost / P.cruise) : 0 }, dt, ceiling);
   if (onCourse()) checkRing(prevPos, flight.pos);
@@ -769,11 +772,15 @@ function placeChaseCamera(snap, dt = 0.016) {
     camera.lookAt(camLook);
     return;
   }
+  // LOOK BACK held on the phone: the camera sits ahead of the plane looking back past it (switches at once)
+  const lookBack = input.look && RUN_VIEW_STATES.includes(state);
+  if (lookBack !== placeChaseCamera.lookBack) { placeChaseCamera.lookBack = lookBack; snap = true; }
+  const flip = lookBack ? -1 : 1;
   const back = forwardVector(flight.yaw, flight.pitch * 0.5, tmp);
-  camTarget.copy(flight.pos).addScaledVector(back, -24);
+  camTarget.copy(flight.pos).addScaledVector(back, -24 * flip);
   camTarget.y += 7.5;
   const ahead = forwardVector(flight.yaw, flight.pitch, new THREE.Vector3());
-  const look = flight.pos.clone().addScaledVector(ahead, 25);
+  const look = flight.pos.clone().addScaledVector(ahead, 25 * flip);
   if (snap) {
     camera.position.copy(camTarget);
     camLook.copy(look);
@@ -1318,7 +1325,31 @@ function runFreeBots(dt) {
   }
   freeBots.events.length = 0;
 }
+// Markers over the nearest bots in view (they're small at a distance): a diamond and the distance in ft.
+const MARK_RANGE = 700; // game m
+const MARKS = 10;
+const markEls = [];
+function updateBotMarks() {
+  const box = $('bot-marks');
+  const on = freeBots && state === 'flight';
+  const list = !on ? [] : freeBots.bots.filter((b) => botVisible(b))
+    .map((b) => ({ b, d: flight.pos.distanceTo(tmp.set(b.p.pos.x, b.p.pos.y, b.p.pos.z)) }))
+    .filter((e) => e.d < MARK_RANGE && e.d > 12).sort((a, b) => a.d - b.d).slice(0, MARKS);
+  while (markEls.length < MARKS) { const el = document.createElement('div'); el.className = 'bot-mark'; el.innerHTML = '<i></i><span></span>'; box.appendChild(el); markEls.push(el); }
+  markEls.forEach((el, i) => {
+    const e = list[i];
+    if (!e) { el.style.display = 'none'; return; }
+    projected.set(e.b.p.pos.x, e.b.p.pos.y + 6, e.b.p.pos.z).project(camera);
+    if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) { el.style.display = 'none'; return; }
+    el.style.display = 'flex';
+    el.classList.toggle('threat', e.b.lock && (e.b.kind === 'hunter' || e.b.kind === 'bully'));
+    el.style.transform = `translate(${(projected.x * 0.5 + 0.5) * window.innerWidth}px, ${(-projected.y * 0.5 + 0.5) * window.innerHeight}px) translate(-50%, -100%)`;
+    el.lastChild.textContent = `${Math.round(e.d * FEET)} ft`;
+  });
+}
+
 function syncFreeBots(dt) {
+  updateBotMarks();
   if (!freeBots) return;
   for (const b of freeBots.bots) {
     const p = b.p;
@@ -1709,6 +1740,9 @@ function updateHud() {
     hud.notice.textContent = `${PERSONALITIES[b.kind].label} on your tail!`;
     pointArrow(b.p.pos);
   } else if (!onCourse()) hud.arrow.classList.add('hidden');
+  if (input.look && state === 'flight' && hud.notice.classList.contains('hidden')) {
+    hud.notice.classList.remove('hidden'); hud.notice.classList.add('info'); hud.notice.textContent = 'Looking back';
+  }
   hud.arrow.classList.toggle('threat', !guiding && !!(freeBots && freeBots.threat));
   if (onCourse() && course) {
     const total = course.rings.length;
@@ -1856,6 +1890,7 @@ socket.on('input', (data) => {
   input.pitch = Number(data[1]) || 0;
   input.boost = !!data[2];
   input.throttle = Math.min(1, Math.max(0, Number(data[3]) || 0));
+  input.look = !!data[4];
 });
 socket.on('disconnect', () => onControllerStatus(false));
 

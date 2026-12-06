@@ -28,9 +28,11 @@ export const PLANES = {
   stealth: { id: 'stealth', name: 'Stealth', tag: 'Fast · tricks in Free Flight', cruise: 60, boost: 111, boostTime: 8, refill: 10,
     turn: MAX_TURN_RATE * 1.05, radius: 3.6, accel: 1.2, boostAccel: 2.5, mass: 1, tricks: true },
   // the barrel: Classic speed, boost 55% above cruise; it can't crash (race.js bounce), smashes through trees and
-  // steals speed when it rams a rival. From a standstill (a head-on bounce) it takes ~3 s to get going (startAccel).
+  // steals speed when it rams a rival (more from faster ones). From a standstill (a head-on bounce) it takes ~3 s to
+  // get going (startAccel). Turns ~8% wider than the Classic. Slipstream (draft): right behind a faster plane it's
+  // pulled along up to 15% faster than that plane, so it can catch a Stealth and ram it.
   fatso: { id: 'fatso', name: 'Fatso', tag: 'Can\'t crash · smashes trees · rams', cruise: CRUISE_SPEED, boost: CRUISE_SPEED * 1.55, boostTime: 6, refill: 6,
-    turn: MAX_TURN_RATE, radius: 4, accel: 1.2, boostAccel: 2.5, startAccel: 1.0, mass: 5, invincible: true, smash: true },
+    turn: MAX_TURN_RATE / 1.08, radius: 4, accel: 1.2, boostAccel: 2.5, startAccel: 1.0, mass: 5, invincible: true, smash: true, draft: true },
 };
 export const PLANE_ORDER = ['classic', 'stealth', 'fatso'];
 export const MAX_PLANE_RADIUS = Math.max(...PLANE_ORDER.map((k) => PLANES[k].radius));
@@ -82,7 +84,8 @@ export function stepPlane(p, c, dt, ceiling) {
     p.boost = Math.min(1, p.boost + dt / P.refill);
     if (p.boostLocked && p.boost >= BOOST_UNLOCK) p.boostLocked = false;
   }
-  const targetSpeed = wantsBoost ? (c.boostSpeed || P.boost) : (c.cruise || P.cruise);
+  // p.draft: a slipstream pulling it along (set by the caller from draftSpeed())
+  const targetSpeed = Math.max(wantsBoost ? (c.boostSpeed || P.boost) : (c.cruise || P.cruise), p.draft || 0);
   // after a dead stop a heavy plane gets going slowly (startAccel) until it's nearly back to speed
   if (p.fromStop && (!P.startAccel || p.speed >= P.cruise * 0.9)) p.fromStop = false;
   const rate = p.fromStop ? P.startAccel : (wantsBoost ? P.boostAccel : P.accel);
@@ -102,6 +105,25 @@ export function stepPlane(p, c, dt, ceiling) {
 }
 
 // Ring passing: crossing the ring's plane forwards. Returns 'pass', 'miss' or null.
+// Slipstream (planes with P.draft: Fatso): flying close behind a faster plane pulls you along.
+// Returns the speed it pulls you up to (0 if none): 15% faster than the plane ahead.
+export const DRAFT_RANGE = 40; // m behind it
+export function draftSpeed(p, others) {
+  if (!planeOf(p).draft) return 0;
+  const fx = -Math.sin(p.yaw); const fz = -Math.cos(p.yaw);
+  let best = 0;
+  for (const o of others) {
+    if (!o || o === p) continue;
+    const dx = o.pos.x - p.pos.x; const dy = o.pos.y - p.pos.y; const dz = o.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1 || d > DRAFT_RANGE || Math.abs(dy) > 15) continue;
+    if ((fx * dx + fz * dz) / d < 0.85) continue; // it has to be ahead of you
+    if (o.speed <= p.speed * 0.95) continue;       // and faster
+    best = Math.max(best, o.speed * 1.15);
+  }
+  return best;
+}
+
 export function ringCross(r, a, b) {
   const n = r.normal;
   const d0 = (a.x - r.pos.x) * n.x + (a.y - r.pos.y) * n.y + (a.z - r.pos.z) * n.z;
@@ -544,11 +566,13 @@ function resolveBumps(race) {
       const loss = 2 + closing * 0.35;
       b.p.speed = Math.max(Math.min(32, b.p.speed), b.p.speed - loss * 2 * toB);
       a.p.speed = Math.max(Math.min(32, a.p.speed), a.p.speed - loss * 2 * toA);
-      // Fatso ramming a lighter plane steals its speed: the rival loses a quarter, Fatso surges.
+      // Fatso ramming a lighter plane steals its speed, the more the faster it was going:
+      // a fifth at Classic cruise, up to 40% from a boosting Stealth; Fatso surges.
       const fa = planeOf(a.p).smash; const fb = planeOf(b.p).smash;
       if (fa !== fb) {
         const [heavy, light] = fa ? [a.p, b.p] : [b.p, a.p];
-        const stolen = Math.min(light.speed * 0.25, 18);
+        const frac = Math.max(0.2, Math.min(0.4, 0.2 + ((light.speed - CRUISE_SPEED) / 61) * 0.2));
+        const stolen = Math.min(light.speed * frac, 40);
         light.speed -= stolen;
         heavy.speed += stolen * 0.8;
       }
@@ -651,6 +675,7 @@ export function stepRace(race, dt) {
       bot.thinkIn += dtThink;
     }
     const a = { ...bot.p.pos };
+    bot.p.draft = draftSpeed(bot.p, [race.you, ...race.bots].map((o) => o.status === 'race' && (o.isPlayer ? o.active : true) && o.p));
     stepPlane(bot.p, bot.ctl, dt, race.ceiling);
     const prevRing = bot.ri > 0 ? cr.ringU[bot.ri - 1] : -30;
     track(course, cr, bot, prevRing, cr.ringU[Math.min(bot.ri, total - 1)]);

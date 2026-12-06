@@ -12,7 +12,11 @@ phone to fly one of three planes (pick one on the main menu with ◀ ▶):
   and it can't crash: a glancing hit on a wall bounces it off like a ball (10% slower), a head-on hit shoves it
   back and stops it dead (about 3 s to get going again), and the ground or a roof bounces it up.
   It smashes straight through trees (they stand again after the run).
-  In races it shoves rivals hard, barely moves when bumped, and ramming a rival steals a quarter of its speed.
+  In races it shoves rivals hard, barely moves when bumped, and ramming a rival steals a fifth of its speed, up to 40%
+  from a boosting Stealth. Close behind a faster plane its slipstream pulls it along to 15% faster than that plane, so it
+  can catch a Stealth and ram it. It turns a little wider than the Classic.
+- The planes beat each other in a circle: Stealth beats Classic, Fatso beats Stealth, Classic beats Fatso.
+- **LOOK BACK** (hold, on the phone above BOOST): see what's behind you, in any mode.
 
 Three modes:
 
@@ -30,7 +34,8 @@ Three modes:
   nobody attacks within 800 m of the strip. Fly head-on into a bot and it crashes (you're bumped); otherwise
   whoever's nose hits the other survives and the one hit crashes. A Fatso only crashes if the plane hitting it
   is boosting or flat out. Your takedowns are shown when the flight ends. Crashed bots take off again from the
-  strip; they stay off it while you're on the ground or using LAND.
+  strip; they stay off it while you're on the ground or using LAND. Nearby bots get a small marker with their
+  distance, and your nose only has to get within about 14 m of a bot to hit it.
 - **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of four
   Paris courses, against a see-through ghost of your best run:
   Marais Needle (Easy, the 7 m wide Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf),

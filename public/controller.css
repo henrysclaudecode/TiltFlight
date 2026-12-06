@@ -382,4 +382,7 @@ body.locked #rotate { display: none !important; }
   background: var(--panel); color: var(--text); border: 2px solid var(--orange);
 }
 .land-btn.pressed { background: var(--orange); color: #1a0d00; }
-#screen-flight.trial .land-btn { visibility: hidden; }
+#screen-flight.trial #land-btn { display: none; }
+.small-row { display: flex; gap: 8px; }
+.small-row .land-btn { padding: 8px 14px; }
+/* LOOK BACK: held, the big screen shows what's behind you */

@@ -12,6 +12,7 @@
   let latestUp = null;        // latest "up" direction in the phone's own axes
   let calib = null;           // { angle, a, e }: the "level" grip and the screen direction locked with it
   let boosting = false;
+  let looking = false; // LOOK BACK held
   // Free Flight throttle 0..1 (cruise 50-95 m/s on the screen). Sticky, remembered on this phone.
   const THROTTLE_KEY = 'tiltflight.throttle.v1';
   let throttle = 0;
@@ -127,7 +128,7 @@
     if (!socket || !socket.connected || !FLYING_MODES.includes(mode)) return;
     if (!force && now - lastSend < SEND_INTERVAL_MS) return;
     lastSend = now;
-    socket.volatile.emit('input', [Math.round(roll * 10) / 10, Math.round(pitch * 10) / 10, boosting ? 1 : 0, Math.round(throttle * 100) / 100]);
+    socket.volatile.emit('input', [Math.round(roll * 10) / 10, Math.round(pitch * 10) / 10, boosting ? 1 : 0, Math.round(throttle * 100) / 100, looking ? 1 : 0]);
   }
 
   function updateHorizon(roll, pitch) {
@@ -291,6 +292,14 @@
   })();
 
   press($('land-btn'), () => emitBtn('land'));
+
+  // LOOK BACK: hold to see behind you (the screen turns the camera round while it's held)
+  (function lookBack() {
+    const btn = $('look-btn');
+    const set = (on) => { if (looking === on) return; looking = on; btn.classList.toggle('pressed', on); sendTilt(true); };
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } set(true); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(ev, () => set(false));
+  })();
 
   // Trick pad (Stealth, Free Flight): swipe up = loop, left / right = barrel roll. The screen flies it.
   (function trickPad() {
