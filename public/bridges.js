@@ -7,7 +7,7 @@ import { terrainAt } from './paris.js';
 const EPS = 0.01;
 // Bridges raised above their real height so a course ring fits under an arch (game metres added at the crown).
 // The Pont Marie's middle sits on a gentle hump: the gap under it is meant to be tight.
-const LIFT = { 'Pont Marie': 6.4 };
+const LIFT = { 'Pont Marie': 6.4, 'Pont de Sully': 3, 'Pont de la Tournelle': 4, 'Pont Saint-Louis': 1 };
 
 export function bridgeParts(paris) {
   const S = paris.meta.scale; const T = paris.terrain;

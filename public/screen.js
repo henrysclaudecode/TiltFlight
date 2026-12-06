@@ -33,7 +33,7 @@ const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
-const COURSE_VER = { seine: 2, marais: 1, tower: 2 };
+const COURSE_VER = { seine: 3, marais: 1, tower: 2 };
 
 // The game moved to Paris: clear times, ghosts and race results saved for the old city.
 try {
