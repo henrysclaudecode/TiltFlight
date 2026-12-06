@@ -23,7 +23,7 @@ import { seededRandom } from './world.js';
 export const BOT_COUNT = 50;
 const DEG = Math.PI / 180;
 const THROTTLE_TOP = 1.9;
-export const YOUR_REACH = 14; // m: how close your nose has to get to a bot to hit it (normal plane-to-plane is ~7 m) // as the player's Free Flight throttle: top cruise = 1.9x the plane's cruise
+export const YOUR_REACH = 10; // m: how close your nose has to get to a bot to hit it (normal plane-to-plane is ~7 m) // as the player's Free Flight throttle: top cruise = 1.9x the plane's cruise
 
 export const PERSONALITIES = {
   sightseer: { label: 'Sightseer', n: 20, planes: ['classic', 'classic', 'classic', 'stealth', 'fatso'], speed: [1.0, 1.25], agl: [35, 90], boost: 0.02, land: 0.18, attack: 'near' },

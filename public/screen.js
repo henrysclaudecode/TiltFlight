@@ -1325,31 +1325,7 @@ function runFreeBots(dt) {
   }
   freeBots.events.length = 0;
 }
-// Markers over the nearest bots in view (they're small at a distance): a diamond and the distance in ft.
-const MARK_RANGE = 700; // game m
-const MARKS = 10;
-const markEls = [];
-function updateBotMarks() {
-  const box = $('bot-marks');
-  const on = freeBots && state === 'flight';
-  const list = !on ? [] : freeBots.bots.filter((b) => botVisible(b))
-    .map((b) => ({ b, d: flight.pos.distanceTo(tmp.set(b.p.pos.x, b.p.pos.y, b.p.pos.z)) }))
-    .filter((e) => e.d < MARK_RANGE && e.d > 12).sort((a, b) => a.d - b.d).slice(0, MARKS);
-  while (markEls.length < MARKS) { const el = document.createElement('div'); el.className = 'bot-mark'; el.innerHTML = '<i></i><span></span>'; box.appendChild(el); markEls.push(el); }
-  markEls.forEach((el, i) => {
-    const e = list[i];
-    if (!e) { el.style.display = 'none'; return; }
-    projected.set(e.b.p.pos.x, e.b.p.pos.y + 6, e.b.p.pos.z).project(camera);
-    if (projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) { el.style.display = 'none'; return; }
-    el.style.display = 'flex';
-    el.classList.toggle('threat', e.b.lock && (e.b.kind === 'hunter' || e.b.kind === 'bully'));
-    el.style.transform = `translate(${(projected.x * 0.5 + 0.5) * window.innerWidth}px, ${(-projected.y * 0.5 + 0.5) * window.innerHeight}px) translate(-50%, -100%)`;
-    el.lastChild.textContent = `${Math.round(e.d * FEET)} ft`;
-  });
-}
-
 function syncFreeBots(dt) {
-  updateBotMarks();
   if (!freeBots) return;
   for (const b of freeBots.bots) {
     const p = b.p;

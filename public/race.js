@@ -634,6 +634,27 @@ export function bounce(p, prev, hits) {
   return 'stop';
 }
 
+// A rival Fatso bouncing again and again (wedged in a tight gap like the Seine bridge arches, where every
+// bounce mirrors it back into the stone): put it back on the course line, facing along it, a little ahead.
+function unstick(race, bot) {
+  bot.bounces = (bot.bounces || []).filter((t) => race.t - t < 2);
+  bot.bounces.push(race.t);
+  if (bot.bounces.length < 4) return;
+  bot.bounces = [];
+  const P = planeOf(bot.p); const path = race.course.path;
+  for (const ahead of [6, 12, 20, 0]) {
+    const q = path.pointAt(bot.u + ahead);
+    if (ahead && race.hits(q, P.radius)) continue;
+    const t = path.tangentAt(bot.u + ahead);
+    bot.p.pos.x = q.x; bot.p.pos.y = q.y; bot.p.pos.z = q.z;
+    bot.p.yaw = Math.atan2(-t.x, -t.z); bot.p.pitch = 0; bot.p.roll = 0;
+    bot.p.push.x = bot.p.push.y = bot.p.push.z = 0;
+    bot.p.speed = Math.max(bot.p.speed, P.cruise * 0.7); bot.p.fromStop = false;
+    race.events.push({ type: 'unstick', bot });
+    return;
+  }
+}
+
 // Which plane each rival (red, green, purple) flies, per course and skill: the
 // Stealth or Fatso where tools/sim-race.mjs showed it beats the Classic for them.
 // Which plane each rival flies (rival order = RIVALS colours). sim-race --compare: Stealth is ~9 s faster for rivals
@@ -693,7 +714,11 @@ export function stepRace(race, dt) {
       continue;
     }
     if (race.hits(bot.p.pos, planeOf(bot.p).radius, planeOf(bot.p).smash ? SMASH : null)) {
-      if (planeOf(bot.p).invincible) { bounce(bot.p, a, race.hits); race.events.push({ type: 'bounce', bot }); } else botCrash(race, bot);
+      if (planeOf(bot.p).invincible) {
+        bounce(bot.p, a, race.hits);
+        race.events.push({ type: 'bounce', bot });
+        unstick(race, bot);
+      } else botCrash(race, bot);
     }
   }
   resolveBumps(race);

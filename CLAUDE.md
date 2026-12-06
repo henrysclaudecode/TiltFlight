@@ -45,7 +45,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (it bounces, so tight spots stay flyable; trees don't count for it).
   Balance circle: Stealth beats Classic (speed), Fatso beats Stealth (slipstream: race.js draftSpeed, P.draft; within 40 m behind a faster plane
   it's pulled to 15% faster than it, applied as p.draft in stepPlane, for rivals and the player; rams steal 20-40% by the victim's speed),
-  Classic beats Fatso (Fatso turns 8% wider; the Seine and the tower). Check mixed lineups, not just --compare (which has no one to draft).
+  Classic beats Fatso (Fatso turns 8% wider; the Seine and the tower). Rival Fatsos wedged in a gap (4 bounces in 2 s) are put back on the line (race.js unstick). Check mixed lineups, not just --compare (which has no one to draft).
   Fatso: Classic cruise, boost +55%; race.js bounce(): ground/roof = up and on (-10%), glancing wall (< 45 deg, normal from probes
   round the hit point) = mirrored (-10%), head-on = shoved back, heading kept, speed 0, then P.startAccel (~3 s) until near cruise (p.fromStop).
   Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right):
@@ -62,8 +62,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Free Flight bots: public/freebots.js (no Three.js; screen.js runFreeBots/syncFreeBots draws them, models made lazily within 1.5 km). Free Flight settings screen (main menu > Free Flight: Start, Bots, Back) has the Bots row
   (localStorage tiltflight.bots.v1). 50 bots, personalities in PERSONALITIES; collisions and attacks only within 1.5 km of you (fb.near).
   Strip use: one at a time (queue, parked bots first, landings before takeoffs), never while you're on the ground or LAND is on.
-  Your hits are forgiving: YOUR_REACH 14 m when it's head-on or your nose is hitting (bots on you: normal ~7 m reach).
-  Markers (screen.js updateBotMarks, #bot-marks): diamond + distance over the 10 nearest bots within 700 game m, red when a hunter/bully is after you.
+  Your hits are forgiving: YOUR_REACH 10 m when it's head-on or your nose is hitting (bots on you: normal ~7 m reach).
   Check with `node tools/sim-freebots.mjs 5` (crashes into the city, landings, takeoffs, attacks; and `--still` = you on the strip: no strip use).
   Fatso smashes trees (hit test opts { smash: true }, hits.onSmash, paris-scene knockTree/resetTrees; reset in screen.js endRace and createRace).
 - Races end at race.js RACE_LIMIT (600 s): race.timeUp, unfinished = DNF.

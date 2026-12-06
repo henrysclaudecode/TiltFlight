@@ -34,8 +34,8 @@ Three modes:
   nobody attacks within 800 m of the strip. Fly head-on into a bot and it crashes (you're bumped); otherwise
   whoever's nose hits the other survives and the one hit crashes. A Fatso only crashes if the plane hitting it
   is boosting or flat out. Your takedowns are shown when the flight ends. Crashed bots take off again from the
-  strip; they stay off it while you're on the ground or using LAND. Nearby bots get a small marker with their
-  distance, and your nose only has to get within about 14 m of a bot to hit it.
+  strip; they stay off it while you're on the ground or using LAND. Your nose only has to get within about 10 m
+  of a bot to hit it.
 - **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of four
   Paris courses, against a see-through ghost of your best run:
   Marais Needle (Easy, the 7 m wide Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf),
