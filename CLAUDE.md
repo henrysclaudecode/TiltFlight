@@ -25,6 +25,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 
 ## Project
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
+- Phone flight screen: Escape top-left, Recenter top-centre (the Connected status hides in flight while connected).
 - Game code: public/screen.js (controls at top); flight physics + race rivals: public/race.js (tuning at top); controller: public/controller.js
 - After changing rivals, the courses or the city, run `node tools/sim-race.mjs 4` (rival-only races, a few seconds): every rival should finish with few crashes.
 - Courses: public/paris-courses.js (corner points as lon/lat + height above ground). After changing one, run `node tools/course-check.mjs <id>` (no CRASH, room ideally >= 5 m; `--fit` nudges corners, `--svg map.svg` draws it) and then sim-race.
@@ -51,7 +52,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right):
   loop of LOOP_RADIUS 12 m at any speed, camera watching from the chase distance (never pulls back); dodge roll = DODGE_SIDE 18 m sideways in 0.8 s, 1 s cooldown (flight time);
   the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are per plane (Classic keeps the old ghost key).
-- LOOK BACK (phone, hold; input[4] -> input.look): placeChaseCamera puts the camera ahead of the plane looking back (snaps on change), HUD says "Looking back". Any mode.
+- LOOK BACK (phone, hold; input[4] -> input.look): placeChaseCamera puts the camera ahead of the plane looking back (snaps on change; carried with the plane each frame so lag cannot drop it behind at boost speed), HUD says "Looking back". Any mode.
 - Takeoff / landing (Free Flight only): public/runway.js (the Champ de Mars strip on the tower <-> Ecole Militaire axis, STRIP_FROM..STRIP_TO game m).
   screen.js stepGround (roll: boost accelerates, lift off at 0.85x cruise with the phone tilted back; landed: brake to a stop) and touchdown()
   (on the strip, slider at the bottom, no boost, sink < 7 m/s, bank < 15 deg). Free Flight times save only after a landing. LAND (phone btn 'land')

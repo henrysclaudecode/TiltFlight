@@ -762,6 +762,7 @@ function syncPlane() {
 const camTarget = new THREE.Vector3();
 const camLook = new THREE.Vector3();
 const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
 
 function placeChaseCamera(snap, dt = 0.016) {
   const k = flight.trick;
@@ -781,6 +782,11 @@ function placeChaseCamera(snap, dt = 0.016) {
   camTarget.y += 7.5;
   const ahead = forwardVector(flight.yaw, flight.pitch, new THREE.Vector3());
   const look = flight.pos.clone().addScaledVector(ahead, 25 * flip);
+  // looking back the camera is ahead of the plane: carry it along with the plane so the chase lag
+  // (≈ speed / 5 m) can't drop it behind the plane at boost speed
+  const moved = placeChaseCamera.prev ? tmp2.subVectors(flight.pos, placeChaseCamera.prev) : null;
+  placeChaseCamera.prev = (placeChaseCamera.prev || new THREE.Vector3()).copy(flight.pos);
+  if (lookBack && moved && !snap) { camera.position.add(moved); camLook.add(moved); }
   if (snap) {
     camera.position.copy(camTarget);
     camLook.copy(look);
