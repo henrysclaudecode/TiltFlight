@@ -373,3 +373,13 @@ body.locked #rotate { display: none !important; }
 .trick-right { right: 8%; top: 50%; transform: translateY(-50%); }
 .trick-label { left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 14px !important; letter-spacing: 2px; }
 .trick-pad.fired { border-color: var(--orange); color: var(--text); }
+
+/* LAND (Free Flight): small, above BOOST; the big screen shows the way to the Champ de Mars strip */
+.boost-col { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-right: 4%; flex-shrink: 0; }
+.boost-col .boost-btn { margin-right: 0; width: min(50vh, 210px); height: min(50vh, 210px); }
+.land-btn {
+  padding: 8px 22px; border-radius: 18px; font-size: 15px; font-weight: 900; letter-spacing: 1px;
+  background: var(--panel); color: var(--text); border: 2px solid var(--orange);
+}
+.land-btn.pressed { background: var(--orange); color: #1a0d00; }
+#screen-flight.trial .land-btn { visibility: hidden; }

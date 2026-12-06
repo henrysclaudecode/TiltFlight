@@ -309,6 +309,7 @@ export async function createParis(scene, renderer, { radius, maxRadius = radius 
       mesh.computeBoundingSphere();
       t.trees = mesh;
       group.add(mesh);
+      (knocked.get(tile) || []).forEach((k) => hideTree(mesh, k));
     }
     if (jobs === 0) waiters.splice(0).forEach((f) => f());
   };
@@ -356,6 +357,35 @@ export async function createParis(scene, renderer, { radius, maxRadius = radius 
     }
   }
 
+  // Trees Fatso knocked down (tile -> Set of tree indices): hidden until resetTrees().
+  const knocked = new Map();
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  function hideTree(mesh, k) {
+    if (k >= mesh.count) return;
+    if (!mesh.userData.orig) mesh.userData.orig = new Map();
+    if (!mesh.userData.orig.has(k)) { const m = new THREE.Matrix4(); mesh.getMatrixAt(k, m); mesh.userData.orig.set(k, m); }
+    mesh.setMatrixAt(k, hidden);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  function knockTree(tile, k) {
+    if (!knocked.has(tile)) knocked.set(tile, new Set());
+    knocked.get(tile).add(k);
+    const t = tiles.get(tile);
+    if (t && t.trees) hideTree(t.trees, k);
+  }
+  function resetTrees() {
+    for (const tile of knocked.keys()) {
+      const t = tiles.get(tile);
+      const orig = t && t.trees && t.trees.userData.orig;
+      if (!orig) continue;
+      orig.forEach((m, k) => t.trees.setMatrixAt(k, m));
+      orig.clear();
+      t.trees.instanceMatrix.needsUpdate = true;
+    }
+    knocked.clear();
+    hits.resetSmashed();
+  }
+
   // Load everything near a point (before showing the city).
   function preload(pos) {
     return new Promise((resolve) => {
@@ -370,7 +400,7 @@ export async function createParis(scene, renderer, { radius, maxRadius = radius 
   }
 
   return {
-    paris, meta, group, landmarks, hits, preload, update,
+    paris, meta, group, landmarks, hits, preload, update, knockTree, resetTrees,
     setView: (view, treeView, detail = 0) => {
       VIEW = view; TREE_VIEW = treeView; DETAIL = detail;
       if (!detail) for (const t of tiles.values()) if (t.detail) { group.remove(t.detail); t.detail.geometry.dispose(); t.detail = null; }

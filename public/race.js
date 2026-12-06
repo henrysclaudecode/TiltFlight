@@ -28,8 +28,9 @@ export const PLANES = {
   stealth: { id: 'stealth', name: 'Stealth', tag: 'Fast · tricks in Free Flight', cruise: 60, boost: 111, boostTime: 8, refill: 10,
     turn: MAX_TURN_RATE * 1.05, radius: 3.6, accel: 1.2, boostAccel: 2.5, mass: 1, tricks: true },
   // the barrel: 25% slower, boost 40% above cruise, 3 s to reach full speed; it can't crash: walls bounce it back and stop it
-  fatso: { id: 'fatso', name: 'Fatso', tag: 'Slow · can\'t crash', cruise: CRUISE_SPEED * 0.75, boost: CRUISE_SPEED * 0.75 * 1.4, boostTime: 5, refill: 8,
-    turn: MAX_TURN_RATE, radius: 4.5, accel: 1.0, boostAccel: 1.0, mass: 5, invincible: true },
+  // Fatso: can't crash (bounces), smashes through trees, steals speed when it rams a rival.
+  fatso: { id: 'fatso', name: 'Fatso', tag: 'Slow · can\'t crash · smashes trees', cruise: CRUISE_SPEED * 0.75, boost: CRUISE_SPEED * 0.75 * 1.55, boostTime: 6, refill: 6,
+    turn: MAX_TURN_RATE, radius: 4, accel: 1.0, boostAccel: 1.0, mass: 5, invincible: true, smash: true },
 };
 export const PLANE_ORDER = ['classic', 'stealth', 'fatso'];
 export const MAX_PLANE_RADIUS = Math.max(...PLANE_ORDER.map((k) => PLANES[k].radius));
@@ -266,6 +267,7 @@ export function gridSpot(course, slot) {
 
 // player: the player's plane state (same shape as newPlane), or null.
 export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), playerSlot = 0, player = null, planes = null }) {
+  if (hits.resetSmashed) hits.resetSmashed(); // trees Fatso knocked down in an earlier run stand again
   const cr = prepareCourse(course, hits);
   const rand = seededRandom(seed | 0);
   const skill = RIVAL_SKILLS[skillId] || RIVAL_SKILLS.pro;
@@ -539,6 +541,14 @@ function resolveBumps(race) {
       const loss = 2 + closing * 0.35;
       b.p.speed = Math.max(Math.min(32, b.p.speed), b.p.speed - loss * 2 * toB);
       a.p.speed = Math.max(Math.min(32, a.p.speed), a.p.speed - loss * 2 * toA);
+      // Fatso ramming a lighter plane steals its speed: the rival loses a quarter, Fatso surges.
+      const fa = planeOf(a.p).smash; const fb = planeOf(b.p).smash;
+      if (fa !== fb) {
+        const [heavy, light] = fa ? [a.p, b.p] : [b.p, a.p];
+        const stolen = Math.min(light.speed * 0.25, 18);
+        light.speed -= stolen;
+        heavy.speed += stolen * 0.8;
+      }
       // Pull them apart so they don't stick.
       const sep = (BUMP_DIST - d) / 2 + 0.2;
       a.p.pos.x -= n.x * sep; a.p.pos.z -= n.z * sep;
@@ -553,6 +563,7 @@ function resolveBumps(race) {
 
 // An unbreakable plane hitting something: back to where it was, shoved away from
 // what it hit, and stopped dead (it takes a few seconds to get going again).
+const SMASH = { smash: true };
 export function bounce(p, prev, hits) {
   const vx = p.vel.x; const vy = p.vel.y; const vz = p.vel.z; const v = Math.hypot(vx, vy, vz) || 1;
   p.pos.x = prev.x; p.pos.y = prev.y; p.pos.z = prev.z;
@@ -578,7 +589,11 @@ export function rivalPlanes(courseId, skillId) {
 
 // Advance the race by dt: rivals think, fly, pass rings, crash, respawn; bumps.
 // The player's plane is flown by the caller; call trackPlayer() after it moves.
+// Races end after 10 minutes: whoever hasn't finished by then is out (DNF).
+export const RACE_LIMIT = 600;
+
 export function stepRace(race, dt) {
+  if (race.t >= RACE_LIMIT) { race.timeUp = true; return; }
   race.t += dt;
   const { course, cr } = race;
   const total = course.rings.length;
@@ -616,7 +631,7 @@ export function stepRace(race, dt) {
       race.events.push({ type: 'rewind', bot });
       continue;
     }
-    if (race.hits(bot.p.pos, planeOf(bot.p).radius)) {
+    if (race.hits(bot.p.pos, planeOf(bot.p).radius, planeOf(bot.p).smash ? SMASH : null)) {
       if (planeOf(bot.p).invincible) { bounce(bot.p, a, race.hits); race.events.push({ type: 'bounce', bot }); } else botCrash(race, bot);
     }
   }

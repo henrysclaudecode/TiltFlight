@@ -10,8 +10,9 @@ import { createHorizon, HAZE } from './horizon.js';
 import {
   CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
   stepPlane, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
-  PLANES, PLANE_ORDER, MAX_PLANE_RADIUS, bounce,
+  PLANES, PLANE_ORDER, MAX_PLANE_RADIUS, bounce, RACE_LIMIT,
 } from './race.js';
+import { makeRunway, STRIP_FROM, STRIP_TO, STRIP_HALF } from './runway.js';
 
 // ---------------------------------------------------------------------------
 // Tuning (from the PRD; adjust after playtesting)
@@ -29,13 +30,21 @@ const SENSITIVITY = {
 };
 const SENSITIVITY_ORDER = ['low', 'medium', 'high'];
 const SENSITIVITY_KEY = 'tiltflight.sensitivity.v1';
-const RECORDS_KEY = 'tiltflight.records.v6';
+const RECORDS_KEY = 'tiltflight.records.v7';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 const PLANE_KEY = 'tiltflight.plane.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
 const COURSE_VER = { seine: 3, marais: 1, tower: 2 };
+
+// Planes, takeoff and landing: every score starts again (once).
+try {
+  if (!localStorage.getItem('tiltflight.reset.v7')) {
+    Object.keys(localStorage).filter((k) => /^tiltflight\.(records|trial|ghost|race|racelist)\./.test(k)).forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem('tiltflight.reset.v7', '1');
+  }
+} catch (_) { /* storage blocked */ }
 
 // The game moved to Paris: clear times, ghosts and race results saved for the old city.
 try {
@@ -144,6 +153,15 @@ function applyGraphics() {
 }
 applyGraphics();
 const hits = parisWorld.hits; // crash test (buildings, trees, ground), shared with the rivals
+const SMASH = { smash: true };
+const runway = makeRunway(PARIS, parisWorld.terrainAt);
+// Fatso (yours or a rival's) knocking a tree down: it vanishes in a burst of leaves until the run ends.
+const LEAVES = [0x4f7a32, 0x6a9440, 0x3d6326, 0x8a6a45];
+hits.onSmash = (t) => {
+  parisWorld.knockTree(t.tile, t.k);
+  explode(new THREE.Vector3(t.x, t.y, t.z), new THREE.Vector3(0, 6, 0), LEAVES, false);
+  audio.thud();
+};
 const courses = buildParisCourses(parisWorld.paris);
 courses.forEach((c) => prepareCourse(c, hits)); // room either side of each route, for the rivals
 await parisWorld.preload(new THREE.Vector3(PARIS_VIEW[0], 0, PARIS_VIEW[1]));
@@ -154,6 +172,20 @@ await parisWorld.preload(new THREE.Vector3(PARIS_SPAWN.x, 0, PARIS_SPAWN.z));
 // ---------------------------------------------------------------------------
 const ORANGE = 0xff7a1a;
 const BLUE = 0x2f6fe0;
+
+// Landing gear: a strut and a wheel at each [x, z], the wheels' bottoms at height `bottom`.
+function buildGear(spots, bottom, mat) {
+  const g = new THREE.Group();
+  const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.22, 12).rotateZ(Math.PI / 2);
+  spots.forEach(([x, z]) => {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.12, -bottom - 0.3, 0.16), mat);
+    strut.position.set(x, (bottom + 0.34) / 2, z);
+    const wheel = new THREE.Mesh(wheelGeo, mat);
+    wheel.position.set(x, bottom + 0.34, z);
+    g.add(strut, wheel);
+  });
+  return g;
+}
 
 function buildPlane(bodyColor = ORANGE, wingColor = BLUE) {
   const group = new THREE.Group();
@@ -175,6 +207,7 @@ function buildPlane(bodyColor = ORANGE, wingColor = BLUE) {
   add(new THREE.BoxGeometry(0.24, 2.0, 1.5), orange, 0, 1.1, 3.8);           // fin
   const prop = add(new THREE.BoxGeometry(3.2, 0.26, 0.12), dark, 0, 0, -5.7); // propeller
   group.userData.prop = prop;
+  group.add(buildGear([[-1.3, -0.95], [1.3, -0.95], [0, -3.4]], -1.85, dark)); // fixed wheels, like a light plane
   group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return group;
 }
@@ -219,6 +252,8 @@ function buildStealth(stripeColor = 0xffffff) {
     });
   });
   group.userData.prop = new THREE.Object3D(); // nothing spins
+  group.userData.gear = buildGear([[-1.6, 0.3], [1.6, 0.3], [0, -2.6]], -1.85, glass); // folds away in flight
+  group.add(group.userData.gear);
   group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return group;
 }
@@ -282,6 +317,8 @@ function buildFatso(ringColor = 0x2a2c24) {
   const bubble = add(new THREE.SphereGeometry(0.82, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, 0, 1.55, -0.6); // bubble cockpit
   bubble.scale.z = 1.35;
   group.userData.prop = prop;
+  group.userData.gear = buildGear([[-1.5, -0.6], [1.5, -0.6], [0, 2.4]], -2.25, dark); // folds away in flight
+  group.add(group.userData.gear);
   group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return group;
 }
@@ -307,6 +344,7 @@ function setModel(holder, id, make) {
   holder.clear();
   holder.add(holder.userData.models[id]);
   holder.userData.prop = holder.userData.models[id].userData.prop;
+  holder.userData.gear = holder.userData.models[id].userData.gear || null;
   holder.userData.seeThrough = undefined;
 }
 
@@ -401,6 +439,8 @@ const flight = {
   yaw: 0, pitch: 0, roll: 0, // radians; roll > 0 = right bank
   speed: CRUISE_SPEED,
   plane: PLANES.classic,
+  ground: null, // Free Flight: 'roll' (taking off) or 'landed' (braking after touchdown)
+  landed: false,
   trick: null, // Stealth stunt in Free Flight: { kind: 'loop' | 'roll', dir, t, dur, ... }
   boost: 1,
   boostLocked: false,
@@ -438,6 +478,9 @@ function resetFlight(spawn = PARIS_SPAWN) {
   flight.pitch = 0;
   flight.roll = 0;
   flight.trick = null;
+  flight.ground = null;
+  flight.landed = false;
+  flight.landFail = null;
   flight.speed = gameMode === 'free' ? freeCruise() : flight.plane.cruise;
   flight.boost = 1;
   flight.boostLocked = false;
@@ -478,6 +521,8 @@ function stepFlight(dt) {
   let rollAssisted = levelAssist;
   const pitchTarget = clamp(applyDeadzone(input.pitch) * TILT_GAIN, -MAX_PITCH, MAX_PITCH) * DEG;
   flight.notice = null;
+  if (race && RACE_LIMIT - race.t < 60) flight.notice = { text: `${Math.ceil(RACE_LIMIT - race.t)} s left`, info: false };
+  if (flight.ground) { stepGround(dt, pitchTarget); return; }
 
   // Boundary: steer back toward the city centre.
   if (parisWorld.outside(flight.pos.x, flight.pos.z) > PARIS_BOUNDARY) {
@@ -504,8 +549,11 @@ function stepFlight(dt) {
 
   flight.time += dt;
 
-  // Crash checks. Fatso can't crash: it bounces off and has to build its speed up again.
-  if (hits(flight.pos, P.radius)) {
+  // Free Flight: touching the Champ de Mars strip slow, boost off, gently and wings level is a landing.
+  if (free && touchdown()) return;
+
+  // Crash checks. Fatso can't crash: it bounces off and has to build its speed up again; it smashes through trees.
+  if (hits(flight.pos, P.radius, P.smash ? SMASH : null)) {
     if (P.invincible) {
       flight.trick = null;
       bounce(flight, prevPos, hits);
@@ -514,11 +562,145 @@ function stepFlight(dt) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Takeoff and landing (Free Flight, the Champ de Mars strip: runway.js)
+// ---------------------------------------------------------------------------
+const ROLL_ACCEL = 9;          // m/s^2 on the ground with boost held (Classic; Fatso is slower)
+const ROLL_DRAG = 4;           // m/s^2 slowing down without boost
+const BRAKE = 12;              // m/s^2 after touchdown
+const LIFT_OFF = 0.85;         // of cruise: below this the plane can't leave the ground
+const TOUCH_SINK = 7;          // m/s: coming down faster than this is a crash, not a landing
+const TOUCH_BANK = 15 * DEG;
+const gearY = (P = flight.plane) => 1.6 * (P.radius / 3.2) + 0.25; // wheels on the lawn, clear of the crash test's ground
+const liftSpeed = (P = flight.plane) => P.cruise * LIFT_OFF;
+
+function runwayStart() {
+  const sp = runway.spawn;
+  return { x: sp.x, y: parisWorld.terrainAt(sp.x, sp.z) + gearY(), z: sp.z, yaw: sp.yaw };
+}
+
+function stepGround(dt, pitchTarget) {
+  const P = flight.plane;
+  prevPos.copy(flight.pos);
+  // gentle steering with the phone's tilt
+  const steer = Math.abs(input.roll) < LEVEL_ASSIST_ZONE ? 0 : turnCurve(applyDeadzone(input.roll) / SENSITIVITY[sensitivity].fullTurn);
+  flight.yaw = wrapAngle(flight.yaw - steer * 0.45 * Math.min(1, flight.speed / 15) * dt);
+  flight.roll += (steer * 4 * DEG - flight.roll) * Math.min(1, dt * 6);
+  if (flight.ground === 'roll') {
+    // Boost rolls you down the strip (the meter doesn't drain on the ground); let go and you slow down.
+    flight.boosting = input.boost;
+    if (input.boost) flight.speed = Math.min(P.boost, flight.speed + ROLL_ACCEL * (P.accel / 1.2) * dt);
+    else flight.speed = Math.max(0, flight.speed - ROLL_DRAG * dt);
+    const ready = flight.speed >= liftSpeed();
+    flight.notice = ready ? { text: 'Tilt back to lift off', info: true } : { text: 'Hold BOOST to take off', info: true };
+    flight.pitch = ready && pitchTarget > 0 ? Math.min(pitchTarget, 8 * DEG) * 0.5 : 0;
+    if (ready && pitchTarget > 3 * DEG) { // airborne
+      flight.ground = null;
+      flight.pitch = 6 * DEG;
+      flight.boost = 1;
+      flight.boostLocked = false;
+      flight.pos.y += 0.6;
+      audio.ui('select');
+      sendPlane();
+      return;
+    }
+  } else {
+    flight.boosting = false;
+    flight.speed = Math.max(0, flight.speed - BRAKE * dt);
+    flight.pitch = 0;
+    flight.notice = { text: 'Landed!', info: true };
+  }
+  forwardVector(flight.yaw, 0, flight.vel).multiplyScalar(flight.speed);
+  flight.pos.addScaledVector(flight.vel, dt);
+  flight.pos.y = parisWorld.terrainAt(flight.pos.x, flight.pos.z) + gearY();
+  if (hits(flight.pos, P.radius, P.smash ? SMASH : null)) {
+    if (P.invincible) { bounce(flight, prevPos, hits); flight.pos.y = parisWorld.terrainAt(flight.pos.x, flight.pos.z) + gearY(); flight.push.set(0, 0, 0); audio.thud(); } else { crash(); return; }
+  }
+  if (flight.ground === 'landed' && flight.speed < 0.5) { // stopped: the flight counts
+    flight.landed = true;
+    landGuide = false;
+    audio.finish();
+    endRun(false);
+    setState('over');
+  }
+}
+
+// In the air over the strip and low: land if everything is right, else note why it wasn't a landing.
+function touchdown() {
+  const P = flight.plane;
+  const agl = flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z);
+  if (agl > gearY() + 0.6 || flight.vel.y > 0.5 || !runway.onStrip(flight.pos.x, flight.pos.z)) return false;
+  let why = null;
+  if (flight.boosting) why = 'Boost was on';
+  else if (input.throttle > 0.02 || flight.speed > P.cruise * 1.06) why = 'Too fast: slider all the way down';
+  else if (flight.vel.y < -TOUCH_SINK) why = 'Came down too hard';
+  else if (Math.abs(flight.roll) > TOUCH_BANK) why = 'Wings weren\'t level';
+  if (why) { flight.landFail = why; return false; }
+  flight.ground = 'landed';
+  flight.pos.y = parisWorld.terrainAt(flight.pos.x, flight.pos.z) + gearY();
+  flight.pitch = 0; flight.roll = 0;
+  flight.push.set(0, 0, 0);
+  audio.thud();
+  return true;
+}
+
+// LAND (phone): directions to the strip. First to a point lined up 500 m out, then down onto the strip.
+let landGuide = false;
+function landTarget() {
+  const q = runway.local(flight.pos.x, flight.pos.z);
+  const fromTower = Math.abs(q.s - (STRIP_FROM - 500)) + Math.abs(q.d) < Math.abs(q.s - (STRIP_TO + 500)) + Math.abs(q.d);
+  const dir = fromTower ? 1 : -1; // which way you'll roll along the strip
+  const sApp = fromTower ? STRIP_FROM - 500 : STRIP_TO + 500;
+  const sTouch = fromTower ? STRIP_FROM + 120 : STRIP_TO - 120;
+  // lined up: on the centre line, between the approach point and the strip, heading along it
+  const lined = (q.s - sApp) * dir > -60 && (q.s - sTouch) * dir < 0 && Math.abs(q.d) < 60;
+  const s = lined ? sTouch : sApp;
+  const p = runway.at(s);
+  const g = parisWorld.terrainAt(p.x, p.z);
+  return { x: p.x, y: g + (lined ? 2 : 45), z: p.z, final: lined };
+}
+const landMarker = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 10), new THREE.MeshBasicMaterial({ color: 0xff9a1f, transparent: true, opacity: 0.75, fog: false }));
+landMarker.visible = false;
+scene.add(landMarker);
+
+// The painted strip on the lawn: white edges, a dashed centre line and threshold bars at both ends.
+(function buildStrip() {
+  const len = STRIP_TO - STRIP_FROM; const W = STRIP_HALF * 2;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 1024;
+  const g = c.getContext('2d');
+  const px = (m) => (m / W) * c.width; const pz = (m) => (m / len) * c.height;
+  g.fillStyle = 'rgba(70, 92, 52, 0.35)'; g.fillRect(0, 0, c.width, c.height); // mown darker
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.fillRect(0, 0, px(1.5), c.height); g.fillRect(c.width - px(1.5), 0, px(1.5), c.height);
+  for (let z = 40; z < len - 40; z += 30) g.fillRect(c.width / 2 - px(0.6), pz(z), px(1.2), pz(15));
+  for (const z0 of [6, len - 24]) for (let k = 0; k < 8; k++) g.fillRect(px(4 + k * 6.6), pz(z0), px(3.6), pz(18));
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const segs = Math.ceil(len / 10); const across = [-STRIP_HALF, 0, STRIP_HALF];
+  const pos = []; const uv = []; const idx = [];
+  for (let i = 0; i <= segs; i++) {
+    const sAlong = STRIP_FROM + (len * i) / segs;
+    across.forEach((d, j) => {
+      const p = runway.at(sAlong, d);
+      pos.push(p.x, parisWorld.terrainAt(p.x, p.z) + 0.3, p.z);
+      uv.push(j / 2, 1 - i / segs);
+    });
+    if (i < segs) for (let j = 0; j < 2; j++) { const a = i * 3 + j; idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 1;
+  scene.add(mesh);
+})();
+
 // Stealth stunts (Free Flight only, from a swipe on the phone): the game flies them.
 // Loop: a full circle pitching up, about 2 s. Barrel roll: a full roll flying straight, about 1 s.
 const TRICK_TIME = { loop: 2.0, roll: 1.0 };
 function startTrick(kind, dir = 1) {
-  if (state !== 'flight' || gameMode !== 'free' || !flight.plane.tricks || flight.trick) return;
+  if (state !== 'flight' || gameMode !== 'free' || !flight.plane.tricks || flight.trick || flight.ground) return;
   const back = forwardVector(flight.yaw, 0, new THREE.Vector3());
   flight.trick = {
     kind, dir, t: 0, dur: TRICK_TIME[kind], pitch0: flight.pitch, roll0: flight.roll, speed: flight.speed,
@@ -999,12 +1181,14 @@ function renderOver() {
   if (gameMode === 'race') { renderRaceOver(); return; }
   const trial = gameMode === 'trial';
   let title = lastRun.crashed ? 'Crashed!' : 'Run ended';
-  if (lastRun.finished) title = 'Finished!';
+  if (lastRun.finished) title = trial ? 'Finished!' : 'Landed!';
   $('over-title').textContent = title;
   $('over-course').textContent = trial ? course.name : '';
   $('over-time').textContent = formatTime(lastRun.time);
   $('over-time').classList.toggle('void', trial && !lastRun.finished);
-  $('over-note').textContent = trial && !lastRun.finished ? 'No time saved' : '';
+  $('over-note').textContent = trial && !lastRun.finished ? 'No time saved'
+    : (!trial && !lastRun.landed ? `No time saved: land on the Champ de Mars to save it${lastRun.landFail && lastRun.crashed ? ` (${lastRun.landFail})` : ''}` : '');
+  $('over-time').classList.toggle('void', !lastRun.finished);
   $('over-best').textContent = 'New best!';
   $('over-best').classList.toggle('hidden', !lastRun.best);
   $('over-rewinds').textContent = trial && lastRun.finished ? `Rewinds: ${lastRun.rewinds}` : '';
@@ -1036,7 +1220,7 @@ function raceBoardRows() {
     const p = e.isPlayer ? flight.plane : e.p.plane;
     const name = `${e.isPlayer ? 'You' : e.ps.name}${p && p.id !== 'classic' ? ` <small>· ${p.name}</small>` : ''}`;
     const color = e.isPlayer ? '#ff7a1a' : `#${e.ps.body.toString(16).padStart(6, '0')}`;
-    let time = e.finish != null ? formatTime(e.finish) : 'racing…';
+    let time = e.finish != null ? formatTime(e.finish) : (race.timeUp ? 'DNF' : 'racing…');
     if (e.isPlayer && e.finish == null) time = 'DNF';
     return `<li class="${e.isPlayer ? 'you' : 'rival'}"><span class="rank">${i + 1}.</span>`
       + `<span class="who"><span class="swatch" style="background:${color}"></span>${name}</span>`
@@ -1045,11 +1229,11 @@ function raceBoardRows() {
 }
 function renderRaceOver() {
   const done = lastRun.finished;
-  $('over-title').textContent = done ? `${ordinal(lastRun.place)} place!` : 'Race ended';
+  $('over-title').textContent = done ? `${ordinal(lastRun.place)} place!` : (lastRun.timeUp ? 'Time\'s up!' : 'Race ended');
   $('over-course').textContent = `${course.name} · ${RIVAL_SKILLS[race.skillId].label} rivals`;
   $('over-time').textContent = formatTime(lastRun.time);
   $('over-time').classList.toggle('void', !done);
-  $('over-note').textContent = done ? '' : 'No result saved';
+  $('over-note').textContent = done ? '' : (lastRun.timeUp ? 'Races end after 10 minutes. No result saved' : 'No result saved');
   const newBest = done && lastRun.best.time;
   $('over-best').textContent = 'New best time!';
   $('over-best').classList.toggle('hidden', !newBest);
@@ -1084,8 +1268,13 @@ function startCentering(resume) {
       race = createRace(course, rivalSkill, { hits, ceiling: PARIS_CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight });
       race.bots.forEach((b, i) => { const id = b.p.plane.id; setModel(rivalPlanes[i], id, () => buildModel(id, RIVALS[i].body, RIVALS[i].wing)); });
       syncRivals();
+    } else if (gameMode === 'trial') {
+      resetFlight(course.spawn);
     } else {
-      resetFlight(gameMode === 'trial' ? course.spawn : PARIS_SPAWN);
+      resetFlight(runwayStart()); // Free Flight starts on the ground at the Champ de Mars
+      flight.ground = 'roll';
+      flight.speed = 0;
+      landGuide = false;
     }
     showRings();
     parisWorld.preload(new THREE.Vector3(flight.pos.x, 0, flight.pos.z)); // stream the start area in first
@@ -1113,6 +1302,7 @@ function startRace(c) {
 
 function endRace() {
   race = null;
+  parisWorld.resetTrees(); // trees Fatso knocked down stand again
   rivalPlanes.forEach((g) => { g.visible = false; });
   setSeeThrough(plane, false);
 }
@@ -1170,7 +1360,10 @@ function endRun(crashed) {
   } else if (gameMode === 'trial') {
     lastRun = { time: flight.time, crashed, finished: false, best: false, rewinds };
   } else {
-    lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6), plane: planeId }), rewinds: 0 };
+    // Free Flight: the time only counts if you landed on the Champ de Mars.
+    const landed = flight.landed;
+    lastRun = { time: flight.time, crashed, finished: landed, landed, landFail: flight.landFail, rewinds: 0,
+      best: landed && saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6), plane: planeId }) };
     if (lastRun.best) audio.newRecord();
   }
   overIndex = 0;
@@ -1286,6 +1479,7 @@ function onButton(name) {
         setState('over');
       }
       if (name === 'rewind' && onCourse()) rewind();
+      if (name === 'land' && gameMode === 'free' && !flight.ground) { landGuide = !landGuide; audio.ui('select'); }
       if (name === 'trick-loop') startTrick('loop');
       if (name === 'trick-left' || name === 'trick-right') startTrick('roll', name === 'trick-left' ? -1 : 1);
       break;
@@ -1399,6 +1593,23 @@ function updateHud() {
       hud.placeBox.classList.add('bump');
     }
   }
+  // LAND directions: the arrow, the marker and a checklist for touching down.
+  const guiding = landGuide && gameMode === 'free' && state === 'flight' && !flight.ground;
+  landMarker.visible = guiding;
+  if (guiding) {
+    const T = landTarget();
+    landMarker.position.set(T.x, T.y, T.z);
+    landMarker.visible = !T.final;
+    const dist = Math.hypot(T.x - flight.pos.x, T.z - flight.pos.z) / PARIS.scale; // real metres
+    const ok = (b) => (b ? '✓' : '✗');
+    const slow = input.throttle <= 0.02 && flight.speed <= flight.plane.cruise * 1.06;
+    hud.notice.classList.remove('hidden');
+    hud.notice.classList.add('info');
+    hud.notice.textContent = T.final
+      ? `Land on the strip · Slowest ${ok(slow)} · Boost off ${ok(!flight.boosting)} · Wings level ${ok(Math.abs(flight.roll) < TOUCH_BANK)}`
+      : `Landing strip ${(dist * 0.000621371).toFixed(1)} mi · fly to the orange marker`;
+    pointArrow(T);
+  } else if (!onCourse()) hud.arrow.classList.add('hidden');
   if (onCourse() && course) {
     const total = course.rings.length;
     hud.rings.textContent = `${Math.min(ringIndex + 1, total)} / ${total}`;
@@ -1412,7 +1623,10 @@ const projected = new THREE.Vector3();
 function updateArrow() {
   const r = course.rings[ringIndex];
   if (!r || state !== 'flight') { hud.arrow.classList.add('hidden'); return; }
-  projected.set(r.pos.x, r.pos.y, r.pos.z).project(camera);
+  pointArrow(r.pos);
+}
+function pointArrow(target) {
+  projected.set(target.x, target.y, target.z).project(camera);
   let { x, y } = projected;
   const behind = projected.z > 1;
   if (behind) { x = -x; y = -Math.abs(y) - 1; } // behind you: point from the bottom edge
@@ -1579,6 +1793,7 @@ function frame() {
     syncPlane();
     placeChaseCamera(false, dt);
     if (race && state === 'flight') { trackPlayer(race, ringIndex); runRace(dt); }
+    if (race && race.timeUp && race.you.finish == null && state === 'flight') { endRun(false); lastRun.timeUp = true; setState('over'); }
   } else if (state === 'rewinding') {
     flight.time += dt; // the clock keeps running while rewinding
     if (race) runRace(dt);
@@ -1587,6 +1802,7 @@ function frame() {
   } else if (state === 'crashing' && race) {
     flight.time += dt; // in a race the crash costs time, the others fly on
     runRace(dt);
+    if (race.timeUp) { clearTimeout(crashTimer); plane.visible = true; endRun(false); lastRun.timeUp = true; setState('over'); }
     placeChaseCamera(false, dt);
   } else if (state === 'countdown' || state === 'crashing' || (state === 'paused' && resumeAfterCenter)
              || (state === 'center' && resumeAfterCenter)) {
@@ -1597,7 +1813,7 @@ function frame() {
     placeChaseCamera(true);
   } else if (state === 'over') {
     // Rivals still racing finish in the background (their times fill in).
-    if (race && race.bots.some((b) => b.finish == null) && race.t < (race.you.finish ?? race.t) + 240) runRace(dt);
+    if (race && race.bots.some((b) => b.finish == null) && !race.timeUp) runRace(dt);
     orbitCamera(dt * 0.6);
   } else {
     orbitCamera(dt);
@@ -1614,7 +1830,9 @@ function frame() {
     m.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.06);
   }
 
-  if (plane.visible && state !== 'paused') plane.userData.prop.rotation.z += dt * (flight.boosting ? 60 : 38);
+  if (plane.visible && state !== 'paused') plane.userData.prop.rotation.z += dt * (flight.boosting || !flight.ground ? (flight.boosting ? 60 : 38) : 20);
+  // retractable gear (Stealth, Fatso) is down on the ground and low over the strip
+  if (plane.userData.gear && plane.userData.id !== 'classic') plane.userData.gear.visible = !!flight.ground || (gameMode === 'free' && flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z) < 30 && runway.onStrip(flight.pos.x, flight.pos.z, 120));
   if (race && state !== 'paused') race.bots.forEach((b, i) => { rivalPlanes[i].userData.prop.rotation.z += dt * (b.p.boosting ? 60 : 38); });
   updateDebris(dt);
   if (RUN_VIEW_STATES.includes(state)) updateHud();
@@ -1646,9 +1864,13 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
-  get plane() { return { id: planeId, trick: flight.trick && flight.trick.kind }; },
+  get plane() { return { id: planeId, trick: flight.trick && flight.trick.kind, ground: flight.ground, landed: flight.landed, landFail: flight.landFail, guide: landGuide }; },
+  get runway() { return { spawn: runway.spawn, at: (s, d) => runway.at(s, d), from: STRIP_FROM, to: STRIP_TO }; },
+  stripPoint(s, d = 0) { return runway.at(s, d); },
+  ground(x, z) { return parisWorld.terrainAt(x, z); },
   setPlane(id) { if (PLANES[id]) { planeId = id; usePlane(); renderMenu(); } },
   trick(kind, dir) { startTrick(kind, dir); },
+  showCourse(id) { ringGroups.forEach(({ group, meshes }, k) => { group.visible = k === id; meshes.forEach((m) => { m.visible = true; m.material.opacity = 1; }); }); }, // test: rings on view
   get audio() { return { running: audio.running, volumes: audio.volumes, loaded: audio.loaded }; },
   get graphics() { return 'high'; },
   get input() { return { ...input }; },
@@ -1663,6 +1885,7 @@ window.__tiltFlight = {
     };
   },
   get rivalSkill() { return rivalSkill; },
+  setRaceTime(t) { if (race) race.t = t; }, // test: jump the race clock
   get ghost() { return { on: ghostOn, has: !!ghost, visible: ghostPlane.visible, t: ghost && ghost.t, x: ghostPlane.position.x, z: ghostPlane.position.z, frames: rec ? rec.f.length / 6 : 0 }; },
   courses: courses.map((c) => ({ id: c.id, rings: c.rings.map((r) => ({ pos: r.pos, normal: r.normal, gate: r.gate })) })),
   // Test only: place the plane (used to check ring detection without flying).

@@ -1,6 +1,7 @@
 // Builds Paris tiles off the main thread: building meshes, the ground texture
 // and tree positions for one 1 km tile at a time.
 import { ShapeUtils, Vector2 } from '/vendor/three.module.js';
+import { makeRunway, STRIP_FROM, STRIP_TO } from '/runway.js';
 import { loadParis, forEachBuilding, forEachGround, forEachTree, terrainAt, outsidePeri, SHAPE } from '/paris.js';
 
 let paris = null;
@@ -489,7 +490,9 @@ function buildDetail(tile) {
     });
   }
 
-  // street furniture along the roads
+  // street furniture along the roads, kept off the Champ de Mars strip (and a little past its ends)
+  const rw = makeRunway(paris.meta, (x, z) => terrainAt(paris.terrain, x, z));
+  const onStrip = (x, z) => { const q = rw.local(x, z); return q.s > STRIP_FROM - 120 && q.s < STRIP_TO + 120 && Math.abs(q.d) < 50; };
   const CARS = [[38, 40, 44], [190, 192, 194], [120, 124, 130], [230, 230, 228], [32, 52, 92], [128, 28, 30], [70, 74, 70], [24, 26, 28], [150, 140, 120]];
   const LAMP = [34, 40, 36]; const LANTERN = [236, 222, 170];
   // every carriageway near the tile, so a lamp on one street's pavement never stands in another street
@@ -527,7 +530,7 @@ function buildDetail(tile) {
         const len = Math.hypot(bx - ax, bz - az); if (len < 0.5) continue;
         const dx = (bx - ax) / len; const dz = (bz - az) / len; const ex = -dz; const ez = dx;
         const spot = (t, side, off) => [ax + dx * t + ex * side * off, az + dz * t + ez * side * off];
-        const ok = (p) => inTile(p[0], p[1]) && !built(p[0], p[1]) && terrainAt(paris.terrain, p[0], p[1]) > 0.5;
+        const ok = (p) => inTile(p[0], p[1]) && !built(p[0], p[1]) && terrainAt(paris.terrain, p[0], p[1]) > 0.5 && !onStrip(p[0], p[1]);
         // lamps on the pavement
         const lampStep = (main ? 24 : 30) * S;
         for (let t = (lampStep - (run % lampStep)) % lampStep; t < len; t += lampStep) {

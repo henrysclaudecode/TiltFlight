@@ -290,6 +290,8 @@
     el.addEventListener('lostpointercapture', end);
   })();
 
+  press($('land-btn'), () => emitBtn('land'));
+
   // Trick pad (Stealth, Free Flight): swipe up = loop, left / right = barrel roll. The screen flies it.
   (function trickPad() {
     const pad = $('trick-pad');

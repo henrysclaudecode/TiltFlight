@@ -6,6 +6,7 @@
 //   trees.bin   trees by tile            terrain.bin heights on a 40 m grid     meta.json
 // Coordinates are game metres (2.25 x real size), stored as int16 in 0.5 m units.
 
+import { TREE_CLEAR } from './tree-clear.js';
 import { landmarkParts, landmarkSolids } from './landmarks.js';
 import { bridgeParts } from './bridges.js';
 import { boatParts } from './boats.js';
@@ -83,15 +84,22 @@ export function forEachGround(ground, tileIndex, fn) {
   }
 }
 
-// Trees: { x, z, h, crown } (crown = radius).
-export function forEachTree(trees, tileIndex, fn) {
+// Trees: { x, z, h, crown, tile, k } (crown = radius; k = index among the tile's drawn trees).
+// Trees listed in tree-clear.js (in front of rings, on the Champ de Mars strip) are left out everywhere.
+const clearKey = (x, z) => `${Math.round(x)},${Math.round(z)}`;
+const CLEARED = new Set(TREE_CLEAR.map(([x, z]) => clearKey(x, z)));
+export function forEachTree(trees, tileIndex, fn, { all = false } = {}) {
   const { dv } = trees;
+  const first = tileIndex == null ? 0 : tileIndex;
   const list = tileIndex == null ? trees.tiles : [trees.tiles[tileIndex]];
-  for (const t of list) {
-    for (let k = 0, at = t.off; k < t.n; k++, at += 6) {
-      fn({ x: dv.getInt16(at, true) * Q, z: dv.getInt16(at + 2, true) * Q, h: dv.getUint8(at + 4), crown: dv.getUint8(at + 5) / 4 });
+  list.forEach((t, ti) => {
+    let k = 0;
+    for (let n = 0, at = t.off; n < t.n; n++, at += 6) {
+      const x = dv.getInt16(at, true) * Q; const z = dv.getInt16(at + 2, true) * Q;
+      if (!all && CLEARED.has(clearKey(x, z))) continue;
+      fn({ x, z, h: dv.getUint8(at + 4), crown: dv.getUint8(at + 5) / 4, tile: first + ti, k: k++ });
     }
-  }
+  });
 }
 
 export function parseTerrain(buf) {
@@ -353,7 +361,7 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
     const y = onRoof ? roof : g; const th = onRoof ? Math.min(t.h, 7 * S) : t.h; const cr = onRoof ? Math.min(t.crown, 2.6 * S) : t.crown;
     // the crown (a ball around 62% of the height); trunks are thin enough to ignore
     const r = Math.max(2, cr * 0.75);
-    solids.push({ tree: true, x: t.x, z: t.z, y: y + th * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });
+    solids.push({ tree: true, tile: t.tile, k: t.k, x: t.x, z: t.z, y: y + th * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });
   });
   const defaultRadius = radius;
   const grid = new Map();
@@ -367,7 +375,10 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
       }
     }
   });
-  const test = (p, radius = defaultRadius) => {
+  // Fatso smashes through trees: test(p, r, { smash: true }) knocks them down instead of hitting them.
+  // A smashed tree is gone for everyone until resetSmashed() (end of the run / race).
+  const smashed = new Set();
+  const test = (p, radius = defaultRadius, opts = null) => {
     if (p.y < terrainAt(paris.terrain, p.x, p.z) + 1.6 * (radius / 3.2)) return true; // the ground
     // the quay walls: the ground a wingspan away (the river edge is a sheer drop)
     const r = radius * 0.8;
@@ -378,7 +389,12 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
       const s = solids[idx];
       if (p.x < s.minX - radius || p.x > s.maxX + radius || p.z < s.minZ - radius || p.z > s.maxZ + radius) continue;
       if (s.tree) {
-        if (Math.hypot(p.x - s.x, (p.y - s.y) * 1.4, p.z - s.z) < s.r + radius * 0.5) return true;
+        if (smashed.has(idx)) continue;
+        if (Math.hypot(p.x - s.x, (p.y - s.y) * 1.4, p.z - s.z) < s.r + radius * 0.5) {
+          if (!(opts && opts.smash)) return true;
+          smashed.add(idx);
+          test.onSmash && test.onSmash(s);
+        }
         continue;
       }
       if (p.y - radius > s.top || p.y + radius < s.bottom) continue;
@@ -402,6 +418,7 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
           const s = solids[idx];
           if (p.x < s.minX - best || p.x > s.maxX + best || p.z < s.minZ - best || p.z > s.maxZ + best) continue;
           let d;
+          if (s.tree && smashed.has(idx)) continue;
           if (s.tree) d = Math.hypot(p.x - s.x, (p.y - s.y) * 1.4, p.z - s.z) - s.r;
           else {
             const dh = footprintDistanceRings(s.rings, p.x, p.z);
@@ -415,5 +432,6 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
     return best;
   };
   test.count = solids.length;
+  test.resetSmashed = () => { const had = smashed.size; smashed.clear(); return had; };
   return test;
 }
