@@ -8,13 +8,16 @@ phone to fly one of three planes (pick one on the main menu with ◀ ▶):
   In Free Flight only, the tilt circle on the phone becomes a swipe pad: swipe up for a loop, left or right
   for a barrel roll (the game flies the trick).
 - **Fatso:** a camo barrel plane with a ducted propeller. 25% slower and slow to speed up (about 3 s),
-  boost +40% for 5 s (8 s to refill), but it can't crash: it bounces off walls and the ground, stops dead
-  and builds its speed up again. In races it shoves rivals hard and barely moves when bumped.
+  boost +55% for 6 s (6 s to refill), but it can't crash: it bounces off walls and the ground, stops dead
+  and builds its speed up again. It smashes straight through trees (they stand again after the run).
+  In races it shoves rivals hard, barely moves when bumped, and ramming a rival steals a quarter of its speed.
 
 Three modes:
 
-- **Free Flight:** fly over Paris (everything inside the Boulevard Périphérique, built from
-  OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
+- **Free Flight:** take off from the Champ de Mars (hold BOOST to roll; once you're fast enough, tilt back
+  to lift off), fly over Paris (everything inside the Boulevard Périphérique, built from
+  OpenStreetMap at 2.25x real size, with real hills) and land back on the Champ de Mars strip to save your time
+  (slider all the way down, boost off, come down gently with the wings level; LAND above BOOST shows the way). Times only count if you land.
   The Eiffel Tower (fly under its arches), Arc de Triomphe (fly through), Notre-Dame, Sacre-Coeur,
   the Louvre pyramid and the Tour Montparnasse are hand-made.
   Stone quays and moored boats line the Seine; the sky has clouds, with the hills round Paris and La Défense on the horizon.
@@ -25,7 +28,7 @@ Three modes:
   narrow Rue Delambre, two tight climbing laps round the Tour Montparnasse, a dive down into the narrow
   Rue du Montparnasse, then side streets: Huysmans, Duguay-Trouin, a roof hop and the Rue d'Assas). Easy and Hard run from A to B.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
-  Rookie, Pro or Ace skill. Planes bump each other.
+  Rookie, Pro or Ace skill. Planes bump each other. Races end after 10 minutes (anyone not finished is DNF).
 - Speed is shown in mph and altitude in feet above the ground under you (real-world units: the city is built at 2.25x).
 
 Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Tiles.

@@ -45,6 +45,14 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (Fatso's 4.5 m brushes the narrowest Marais legs; it bounces, so it stays flyable).
   Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right);
   the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are per plane (Classic keeps the old ghost key).
+- Takeoff / landing (Free Flight only): public/runway.js (the Champ de Mars strip on the tower <-> Ecole Militaire axis, STRIP_FROM..STRIP_TO game m).
+  screen.js stepGround (roll: boost accelerates, lift off at 0.85x cruise with the phone tilted back; landed: brake to a stop) and touchdown()
+  (on the strip, slider at the bottom, no boost, sink < 7 m/s, bank < 15 deg). Free Flight times save only after a landing. LAND (phone btn 'land')
+  toggles directions (arrow, orange marker, checklist). The worker keeps street furniture off the strip.
+- Trees left out: public/tree-clear.js, made by `node tools/clear-trees.mjs` (Seine ring corridor + the strip); forEachTree skips them everywhere.
+  Fatso smashes trees (hit test opts { smash: true }, hits.onSmash, paris-scene knockTree/resetTrees; reset in screen.js endRace and createRace).
+- Races end at race.js RACE_LIMIT (600 s): race.timeUp, unfinished = DNF.
+- Scores were wiped once for the planes/landing update (localStorage tiltflight.reset.v7; free-flight records key v7).
 - Records screen (screen.js renderRecords): Course (Free Flight + 3 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
   Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
 - Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof (small: roof-garden planters, capped at 7 m real; OSM tree heights > 35 m are terrace heights and ignored).
