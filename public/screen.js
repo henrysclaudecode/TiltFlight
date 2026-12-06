@@ -740,6 +740,7 @@ function stepTrick(dt, ceiling) {
   if (k.kind === 'roll') { // slide sideways, eased
     const want = DODGE_SIDE * e * k.dir;
     flight.pos.addScaledVector(k.side, want - k.slid);
+    camCarry.addScaledVector(k.side, want - k.slid); // the camera slides with it (no lag, so it can't look like it drifts back)
     k.slid = want;
   }
   flight.pos.y = Math.min(flight.pos.y, ceiling);
@@ -763,6 +764,7 @@ const camTarget = new THREE.Vector3();
 const camLook = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
+const camCarry = new THREE.Vector3(); // sideways dodge-roll slide, applied to the camera 1:1
 
 function placeChaseCamera(snap, dt = 0.016) {
   const k = flight.trick;
@@ -787,6 +789,8 @@ function placeChaseCamera(snap, dt = 0.016) {
   const moved = placeChaseCamera.prev ? tmp2.subVectors(flight.pos, placeChaseCamera.prev) : null;
   placeChaseCamera.prev = (placeChaseCamera.prev || new THREE.Vector3()).copy(flight.pos);
   if (lookBack && moved && !snap) { camera.position.add(moved); camLook.add(moved); }
+  if (!snap) { camera.position.add(camCarry); camLook.add(camCarry); }
+  camCarry.set(0, 0, 0);
   if (snap) {
     camera.position.copy(camTarget);
     camLook.copy(look);
