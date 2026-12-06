@@ -39,6 +39,12 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Facades: the wall shader in paris-scene.js paints the Haussmann detail (info attribute = base, windows, wall top).
   Close-up 3D detail (dormers, chimneys, awnings, lamps, cars, Morris columns, kiosks) is buildDetail() in paris-worker.js, only near the camera.
 - Graphics are always full (no Low option): sun shadows following the camera (screen.js updateSun), close-up detail, detailed near trees.
+- Planes: race.js PLANES (classic, stealth, fatso: cruise, boost, boostTime, refill, turn, radius, accel, mass, tricks, invincible), shared by the player and the rivals.
+  The hit test takes a per-call radius (grid built with MAX_PLANE_RADIUS). Fatso bounces (race.js bounce) instead of crashing.
+  Rival planes per course and skill: race.js RIVAL_PLANES, chosen from `node tools/sim-race.mjs 3 --compare` (currently Stealth on the Marais only).
+  `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (Fatso's 4.5 m brushes the narrowest Marais legs; it bounces, so it stays flyable).
+  Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right);
+  the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are per plane (Classic keeps the old ghost key).
 - Records screen (screen.js renderRecords): Course (Free Flight + 3 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
   Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
 - Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof (small: roof-garden planters, capped at 7 m real; OSM tree heights > 35 m are terrace heights and ignored).

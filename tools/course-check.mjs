@@ -6,15 +6,18 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadParis, makeParisHitTest, forEachBuilding, forEachTree, terrainAt } from '../public/paris.js';
 import { PARIS_COURSES, buildParisCourses, toGame, toLonLat } from '../public/paris-courses.js';
-import { PLANE_RADIUS } from '../public/race.js';
+import { PLANES } from '../public/race.js';
 
 const args = process.argv.slice(2);
-const only = args.find((a) => !a.startsWith('--') && !a.endsWith('.svg'));
+const only = args.find((a, i) => !a.startsWith('--') && !a.endsWith('.svg') && args[i - 1] !== '--plane');
 const fit = args.includes('--fit');
 const climb = args.includes('--climb'); // --fit also changes each corner's height
 const svgOut = args.includes('--svg') ? args[args.indexOf('--svg') + 1] : null;
 
 const paris = await loadParis(async (n) => { const b = readFileSync(new URL(`../public/paris/${n}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); });
+// --plane <id>: check with that plane's collision sphere (default the Classic)
+const planeId = args.includes('--plane') ? args[args.indexOf('--plane') + 1] : 'classic';
+const PLANE_RADIUS = PLANES[planeId].radius;
 const hits = makeParisHitTest(paris, PLANE_RADIUS);
 
 function survey(course) {

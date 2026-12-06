@@ -160,6 +160,15 @@ export function createAudio() {
     const s = ctx.createBufferSource(); s.buffer = buf.crash; const g = ctx.createGain(); g.gain.value = 0.9;
     s.connect(g).connect(sfxBus); s.start();
   }
+  // Fatso bouncing off something: a low rubbery bonk
+  function thud() {
+    if (!ok()) return; const t = now();
+    tone(150, t, 0.35, { gain: 0.42, release: 0.35, to: 55 });
+    tone(320, t, 0.12, { type: 'triangle', gain: 0.12, release: 0.12, to: 120 });
+    const n = ctx.createBufferSource(); n.buffer = noise; const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 700;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    n.connect(nf).connect(g).connect(sfxBus); n.start(t); n.stop(t + 0.2);
+  }
   // tape rewinding: a fast warbling whirr that slows down
   function rewind() {
     if (!ok()) return; const t = now(); const len = 0.9;
@@ -172,5 +181,5 @@ export function createAudio() {
     o.start(t); lfo.start(t); n.start(t); o.stop(t + len + 0.05); lfo.stop(t + len + 0.05); n.stop(t + len + 0.05);
   }
 
-  return { unlock, setVolumes, get volumes() { return { ...vol }; }, get running() { return ok(); }, get loaded() { return Object.keys(buf); }, music, pause, update, ring, beep, ui, finish, newRecord, crash, rewind };
+  return { unlock, setVolumes, get volumes() { return { ...vol }; }, get running() { return ok(); }, get loaded() { return Object.keys(buf); }, music, pause, update, ring, beep, ui, finish, newRecord, crash, thud, rewind };
 }

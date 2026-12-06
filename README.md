@@ -1,7 +1,17 @@
 # Tilt Flight
 
 A big-screen browser flight game where your phone is the controller. Tilt the
-phone to fly an orange-and-blue plane. Three modes:
+phone to fly one of three planes (pick one on the main menu with ◀ ▶):
+
+- **Classic:** the orange-and-blue plane. Balanced.
+- **Stealth:** a charcoal flying wing. 20% faster, turns 5% sharper, boost +85% for 8 s (10 s to refill).
+  In Free Flight only, the tilt circle on the phone becomes a swipe pad: swipe up for a loop, left or right
+  for a barrel roll (the game flies the trick).
+- **Fatso:** a camo barrel plane with a ducted propeller. 25% slower and slow to speed up (about 3 s),
+  boost +40% for 5 s (8 s to refill), but it can't crash: it bounces off walls and the ground, stops dead
+  and builds its speed up again. In races it shoves rivals hard and barely moves when bumped.
+
+Three modes:
 
 - **Free Flight:** fly over Paris (everything inside the Boulevard Périphérique, built from
   OpenStreetMap at 2.25x real size, with real hills) and see how long you can last without crashing.
@@ -73,15 +83,18 @@ ring glows, the one after is dimmer. Miss one and you have to go back for it
 to the next ring when it's out of view, and the minimap shows the course ahead.
 Crashing or ending the run saves no time.
 
-**Ghost Race:** once you finish a course, your best run is replayed as a
+**Records** keep one top 3 per course for all planes, with the plane shown on
+each entry (records from before there were planes count as Classic).
+
+**Ghost Race:** once you finish a course, your best run in the plane you're flying is replayed as a
 see-through white plane (and a white dot on the minimap) every time you fly it.
 At each ring a green "−0.8 s" or red "+1.2 s" shows if you're ahead or behind,
 and the finish screen ranks You vs Ghost. Turn the ghost on/off on the Time
 Trial course list.
 
 **Race:** pick a course and the rival skill (Rookie / Pro / Ace) on the Race
-course list. You start in a random spot of a 2×2 grid. Rivals fly the same plane
-as you, each in its own style, and bump when it pays off (Pros and Aces love
+course list. You start in a random spot of a 2×2 grid. Rivals fly the Classic,
+except on the Marais Needle where some fly the Stealth (it's faster for them there), each in its own style, and bump when it pays off (Pros and Aces love
 knocking you into a wall). A bump never crashes anyone by itself: the faster
 plane gives the bigger shove and loses only a little speed. Crash or rewind and
 you go back to your last ring with a 3-2-1 while the others fly on, then you're

@@ -19,6 +19,22 @@ export const ROLL_OUT_RESPONSE = 5.0;    // rolling out of a bank (1/s): about t
 export const LEVEL_ASSIST_RESPONSE = 6.0;// how firmly the wings snap level (1/s)
 export const PLANE_RADIUS = 3.2;         // collision radius against buildings, m
 
+// The planes. Classic is the original (the numbers above). Turn rate is degrees/s at full bank;
+// accel / boostAccel: how quickly speed closes on its target (1/s); radius: collision sphere (m).
+export const PLANES = {
+  classic: { id: 'classic', name: 'Classic', tag: 'Balanced', cruise: CRUISE_SPEED, boost: BOOST_SPEED, boostTime: BOOST_DURATION, refill: BOOST_REFILL,
+    turn: MAX_TURN_RATE, radius: PLANE_RADIUS, accel: 1.2, boostAccel: 2.5, mass: 1 },
+  // a flying wing: 20% faster, boost 85% above cruise, turns 5% sharper (but still wider at its speed), loops and rolls in Free Flight
+  stealth: { id: 'stealth', name: 'Stealth', tag: 'Fast · tricks in Free Flight', cruise: 60, boost: 111, boostTime: 8, refill: 10,
+    turn: MAX_TURN_RATE * 1.05, radius: 3.6, accel: 1.2, boostAccel: 2.5, mass: 1, tricks: true },
+  // the barrel: 25% slower, boost 40% above cruise, 3 s to reach full speed; it can't crash: walls bounce it back and stop it
+  fatso: { id: 'fatso', name: 'Fatso', tag: 'Slow · can\'t crash', cruise: CRUISE_SPEED * 0.75, boost: CRUISE_SPEED * 0.75 * 1.4, boostTime: 5, refill: 8,
+    turn: MAX_TURN_RATE, radius: 4.5, accel: 1.0, boostAccel: 1.0, mass: 5, invincible: true },
+};
+export const PLANE_ORDER = ['classic', 'stealth', 'fatso'];
+export const MAX_PLANE_RADIUS = Math.max(...PLANE_ORDER.map((k) => PLANES[k].radius));
+const planeOf = (p) => p.plane || PLANES.classic;
+
 // Race rules
 export const RESPAWN_WAIT = 3;           // s countdown after a crash or rewind (same as rewinding)
 export const CRASH_SHOW = 1.2;           // s the crash is shown before the respawn
@@ -52,20 +68,21 @@ export function stepPlane(p, c, dt, ceiling) {
   p.pitch += (pitchTarget - p.pitch) * (atCeiling && p.pitch > 0 ? Math.max(k, 0.25) : k);
 
   // Bank turns the plane.
-  p.yaw = wrapAngle(p.yaw - (p.roll / (MAX_BANK * DEG)) * MAX_TURN_RATE * DEG * dt);
+  const P = planeOf(p);
+  p.yaw = wrapAngle(p.yaw - (p.roll / (MAX_BANK * DEG)) * P.turn * DEG * dt);
 
   // Boost meter.
   const wantsBoost = c.boost && !p.boostLocked && p.boost > 0;
   p.boosting = wantsBoost;
   if (wantsBoost) {
-    p.boost = Math.max(0, p.boost - dt / BOOST_DURATION);
+    p.boost = Math.max(0, p.boost - dt / P.boostTime);
     if (p.boost === 0) p.boostLocked = true;
   } else {
-    p.boost = Math.min(1, p.boost + dt / BOOST_REFILL);
+    p.boost = Math.min(1, p.boost + dt / P.refill);
     if (p.boostLocked && p.boost >= BOOST_UNLOCK) p.boostLocked = false;
   }
-  const targetSpeed = wantsBoost ? (c.boostSpeed || BOOST_SPEED) : (c.cruise || CRUISE_SPEED);
-  p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-(wantsBoost ? 2.5 : 1.2) * dt));
+  const targetSpeed = wantsBoost ? (c.boostSpeed || P.boost) : (c.cruise || P.cruise);
+  p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-(wantsBoost ? P.boostAccel : P.accel) * dt));
 
   // Move: forward at speed, plus whatever shove a bump gave.
   const cp = Math.cos(p.pitch);
@@ -219,10 +236,10 @@ function gridOf(course, slot) {
   return GRID[slot];
 }
 
-function newPlane() {
+function newPlane(plane = PLANES.classic) {
   return {
-    pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, push: { x: 0, y: 0, z: 0 },
-    yaw: 0, pitch: 0, roll: 0, speed: CRUISE_SPEED, boost: 1, boostLocked: false, boosting: false,
+    plane, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, push: { x: 0, y: 0, z: 0 },
+    yaw: 0, pitch: 0, roll: 0, speed: plane.cruise, boost: 1, boostLocked: false, boosting: false,
   };
 }
 
@@ -235,7 +252,7 @@ function placeAt(p, course, u, lat) {
   p.yaw = Math.atan2(-t.x, -t.z);
   p.pitch = 0;
   p.roll = 0;
-  p.speed = CRUISE_SPEED;
+  p.speed = planeOf(p).cruise;
   p.push.x = p.push.y = p.push.z = 0;
   p.vel.x = p.vel.y = p.vel.z = 0;
 }
@@ -248,13 +265,14 @@ export function gridSpot(course, slot) {
 }
 
 // player: the player's plane state (same shape as newPlane), or null.
-export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), playerSlot = 0, player = null }) {
+export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), playerSlot = 0, player = null, planes = null }) {
   const cr = prepareCourse(course, hits);
   const rand = seededRandom(seed | 0);
   const skill = RIVAL_SKILLS[skillId] || RIVAL_SKILLS.pro;
   const slots = [0, 1, 2, 3].filter((s) => s !== playerSlot);
+  const lineup = planes || rivalPlanes(course.id, skillId);
   const bots = RIVALS.map((ps, k) => {
-    const p = newPlane();
+    const p = newPlane(PLANES[lineup[k]] || PLANES.classic);
     const slot = slots[k];
     placeAt(p, course, gridOf(course, slot).u, gridOf(course, slot).lat);
     const r = seededRandom((seed | 0) + 1013 * (k + 1));
@@ -299,8 +317,9 @@ function respawnBot(race, bot) {
   bot.mistake = null;
   // Start already banked for the route's curve (a ring can sit in a corner).
   const cr = race.cr;
-  const yawRate = (wrapAngle(yawAt(cr, s.u + 8) - yawAt(cr, s.u - 8)) / 16) * CRUISE_SPEED;
-  bot.p.roll = clamp((-yawRate / (MAX_TURN_RATE * DEG)) * MAX_BANK * DEG, -MAX_BANK * DEG, MAX_BANK * DEG);
+  const P = planeOf(bot.p);
+  const yawRate = (wrapAngle(yawAt(cr, s.u + 8) - yawAt(cr, s.u - 8)) / 16) * P.cruise;
+  bot.p.roll = clamp((-yawRate / (P.turn * DEG)) * MAX_BANK * DEG, -MAX_BANK * DEG, MAX_BANK * DEG);
   bot.ctl = { roll: bot.p.roll, pitch: 0, assisted: false, boost: false };
   bot.status = 'wait';
   bot.timer = RESPAWN_WAIT;
@@ -322,8 +341,11 @@ function think(race, bot, dtThink) {
   const sk = bot.sk;
   const ps = bot.ps;
   const p = bot.p;
-  const spd = p.speed;
+  const spd = Math.max(p.speed, 20);
   const rand = bot.rand;
+  const P = planeOf(p);
+  const R = P.radius;
+  const hit = (q) => race.hits(q, R);
 
   // Slips: every so often a rival turns in late, drifts off line or boosts into a turn.
   if (bot.mistake && t > bot.mistake.until) bot.mistake = null;
@@ -346,7 +368,7 @@ function think(race, bot, dtThink) {
   bot.lastTurn = side;
   const room = roomAhead(cr, bot.u, span);
   const careful = bot.careful === bot.ri;
-  const margin = sk.margin + (careful ? 2 : 0);
+  const margin = sk.margin + (careful ? 2 : 0) + (R - PLANE_RADIUS); // the course's room was measured for the Classic
   const maxPlus = Math.max(0, room.plus - margin);
   const maxMinus = Math.max(0, room.minus - margin);
   const clampLat = (v) => clamp(v, -Math.min(maxMinus, LAT_MAX), Math.min(maxPlus, LAT_MAX)); // open air: stay near the line
@@ -426,7 +448,7 @@ function think(race, bot, dtThink) {
   const yawErr = wrapAngle(yawDes - p.yaw);
   const yawRate = (wrapAngle(yawAt(cr, lead + 8) - yawAt(cr, lead - 8)) / 16) * spd;
   const ff = bot.mistake && bot.mistake.kind === 'late' ? 0.2 : 1;
-  let roll = (-yawRate / (MAX_TURN_RATE * DEG)) * MAX_BANK * DEG * ff - yawErr * 2.5;
+  let roll = (-yawRate / (P.turn * DEG)) * MAX_BANK * DEG * ff - yawErr * 2.5;
   // Pitch: the route's climb a little ahead (the plane takes time to pitch),
   // plus a correction toward the chosen height.
   const yAt = (u) => course.path.pointAt(u).y;
@@ -439,9 +461,9 @@ function think(race, bot, dtThink) {
   // Feelers: a wall straight ahead beats every plan.
   const probe = (yaw, d) => {
     const cp = Math.cos(p.pitch);
-    return race.hits({ x: p.pos.x - Math.sin(yaw) * cp * d, y: p.pos.y + Math.sin(p.pitch) * d, z: p.pos.z - Math.cos(yaw) * cp * d });
+    return hit({ x: p.pos.x - Math.sin(yaw) * cp * d, y: p.pos.y + Math.sin(p.pitch) * d, z: p.pos.z - Math.cos(yaw) * cp * d });
   };
-  const turnNow = -(p.roll / (MAX_BANK * DEG)) * MAX_TURN_RATE * DEG; // rad/s
+  const turnNow = -(p.roll / (MAX_BANK * DEG)) * P.turn * DEG; // rad/s
   const ahead = (d) => probe(p.yaw + turnNow * (d / spd) * 0.5, d);
   if (ahead(14) || ahead(28)) {
     const left = !probe(p.yaw + 0.45, 24);
@@ -451,7 +473,7 @@ function think(race, bot, dtThink) {
     else roll = yawErr > 0 ? -MAX_BANK * DEG : MAX_BANK * DEG;
     if (probe(p.yaw, 20) && p.pos.y < 30) {
       // climb away, unless the route itself goes through a gap there (under a bridge): then hold its height
-      const routeClear = !race.hits(course.path.pointAt(bot.u + 20));
+      const routeClear = !hit(course.path.pointAt(bot.u + 20));
       pitch = routeClear ? clamp(slope + (ty - p.pos.y) * 0.2, -0.6, 0.6) : 30 * DEG;
     }
   }
@@ -462,7 +484,7 @@ function think(race, bot, dtThink) {
   // Pros and Aces also boost through bends wide enough to take at full boost
   // (long sweeping corners); tight 90-degree corners never are.
   const turnAhead = turnWithin(cr, bot.u, horizon);
-  const boostable = sk.margin < 4 && turnAhead < 50 * DEG && sharpestWithin(cr, bot.u, horizon) * BOOST_SPEED <= 0.92 * MAX_TURN_RATE * DEG;
+  const boostable = sk.margin < 4 && turnAhead < 50 * DEG && sharpestWithin(cr, bot.u, horizon) * P.boost <= 0.92 * P.turn * DEG;
   const straight = turnAhead < 12 * DEG || boostable;
   let boost = false;
   if (straight) {
@@ -507,16 +529,16 @@ function resolveBumps(race) {
       const h = Math.hypot(dx, dz) || 1;
       const n = { x: dx / h, z: dz / h };
       const closing = Math.max(0, (a.p.vel.x - b.p.vel.x) * n.x + (a.p.vel.z - b.p.vel.z) * n.z);
-      const sa = a.p.speed ** 2;
-      const sb = b.p.speed ** 2;
-      const toB = sa / (sa + sb);
+      const sa = a.p.speed ** 2 * planeOf(a.p).mass; // heavier and faster planes shove harder
+      const sb = b.p.speed ** 2 * planeOf(b.p).mass;
+      const toB = sa + sb > 1e-6 ? sa / (sa + sb) : 0.5; // two stopped planes: an even shove
       const toA = 1 - toB;
       const J = 9 + closing * 1.8;
       b.p.push.x += n.x * J * 2 * toB; b.p.push.z += n.z * J * 2 * toB;
       a.p.push.x -= n.x * J * 2 * toA; a.p.push.z -= n.z * J * 2 * toA;
       const loss = 2 + closing * 0.35;
-      b.p.speed = Math.max(32, b.p.speed - loss * 2 * toB);
-      a.p.speed = Math.max(32, a.p.speed - loss * 2 * toA);
+      b.p.speed = Math.max(Math.min(32, b.p.speed), b.p.speed - loss * 2 * toB);
+      a.p.speed = Math.max(Math.min(32, a.p.speed), a.p.speed - loss * 2 * toA);
       // Pull them apart so they don't stick.
       const sep = (BUMP_DIST - d) / 2 + 0.2;
       a.p.pos.x -= n.x * sep; a.p.pos.z -= n.z * sep;
@@ -527,6 +549,31 @@ function resolveBumps(race) {
       race.events.push({ type: 'bump', a, b, strength: J, closing });
     }
   }
+}
+
+// An unbreakable plane hitting something: back to where it was, shoved away from
+// what it hit, and stopped dead (it takes a few seconds to get going again).
+export function bounce(p, prev, hits) {
+  const vx = p.vel.x; const vy = p.vel.y; const vz = p.vel.z; const v = Math.hypot(vx, vy, vz) || 1;
+  p.pos.x = prev.x; p.pos.y = prev.y; p.pos.z = prev.z;
+  const R = planeOf(p).radius;
+  for (let k = 0; k < 20 && hits(p.pos, R); k++) p.pos.y += 1.5; // already stuck (e.g. on the ground): climb out
+  // which way is free: try backing off along the way it came, then up
+  const away = Math.min(14, 4 + v * 0.25);
+  p.push.x = -vx / v * away; p.push.y = -vy / v * away; p.push.z = -vz / v * away;
+  if (hits({ x: p.pos.x, y: p.pos.y - R * 0.6, z: p.pos.z }, R)) { p.push.y = Math.max(p.push.y, 6); p.pitch = Math.max(p.pitch, 0.15); }
+  p.speed = 0;
+}
+
+// Which plane each rival (red, green, purple) flies, per course and skill: the
+// Stealth or Fatso where tools/sim-race.mjs showed it beats the Classic for them.
+// Which plane each rival flies (rival order = RIVALS colours). sim-race --compare: Stealth is ~9 s faster for rivals
+// on the Marais at every skill; on the Seine and the tower the Classic wins and Fatso is far slower everywhere.
+export const RIVAL_PLANES = {
+  marais: { rookie: ['stealth', 'classic', 'classic'], pro: ['stealth', 'stealth', 'classic'], ace: ['stealth', 'stealth', 'stealth'] },
+};
+export function rivalPlanes(courseId, skillId) {
+  return (RIVAL_PLANES[courseId] && RIVAL_PLANES[courseId][skillId]) || ['classic', 'classic', 'classic'];
 }
 
 // Advance the race by dt: rivals think, fly, pass rings, crash, respawn; bumps.
@@ -569,7 +616,9 @@ export function stepRace(race, dt) {
       race.events.push({ type: 'rewind', bot });
       continue;
     }
-    if (race.hits(bot.p.pos)) botCrash(race, bot);
+    if (race.hits(bot.p.pos, planeOf(bot.p).radius)) {
+      if (planeOf(bot.p).invincible) { bounce(bot.p, a, race.hits); race.events.push({ type: 'bounce', bot }); } else botCrash(race, bot);
+    }
   }
   resolveBumps(race);
 }

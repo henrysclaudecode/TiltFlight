@@ -10,6 +10,7 @@ import { createHorizon, HAZE } from './horizon.js';
 import {
   CRUISE_SPEED, MAX_BANK, MAX_PITCH, PLANE_RADIUS, RESPAWN_WAIT, CRASH_SHOW, PROTECT_TIME, RIVALS, RIVAL_SKILLS, SKILL_ORDER,
   stepPlane, wrapAngle, createRace, stepRace, trackPlayer, resetPlayerProgress, standings, gridSpot, prepareCourse,
+  PLANES, PLANE_ORDER, MAX_PLANE_RADIUS, bounce,
 } from './race.js';
 
 // ---------------------------------------------------------------------------
@@ -32,6 +33,7 @@ const RECORDS_KEY = 'tiltflight.records.v6';
 const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
+const PLANE_KEY = 'tiltflight.plane.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
 const COURSE_VER = { seine: 3, marais: 1, tower: 2 };
 
@@ -109,7 +111,7 @@ window.addEventListener('resize', () => {
 });
 
 // Paris: streamed in tiles around the camera (paris-scene.js).
-const parisWorld = await createParis(scene, renderer, { radius: PLANE_RADIUS });
+const parisWorld = await createParis(scene, renderer, { radius: PLANE_RADIUS, maxRadius: MAX_PLANE_RADIUS });
 const PARIS = parisWorld.meta;
 const horizon = createHorizon(scene, PARIS, SUN_DIR);
 // Imperial units on screen. The city is built 2.25x real size, so game metres are scaled back first.
@@ -177,9 +179,139 @@ function buildPlane(bodyColor = ORANGE, wingColor = BLUE) {
   return group;
 }
 
-const plane = buildPlane();
-plane.rotation.order = 'YXZ';
-scene.add(plane);
+// Stealth: a flying wing (about 10 m span), charcoal with white wingtip stripes. Faces -Z, no propeller.
+function buildStealth(stripeColor = 0xffffff) {
+  const group = new THREE.Group();
+  const skin = new THREE.MeshLambertMaterial({ color: 0x2b2e33 });
+  const under = new THREE.MeshLambertMaterial({ color: 0x23262a });
+  const stripe = new THREE.MeshLambertMaterial({ color: stripeColor });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x10141c });
+  // Top view (x = right, y = forward): pointed nose, straight swept leading edges, a W-shaped trailing edge.
+  const pts = [[0, 4.2], [5.1, -0.9], [4.9, -1.5], [3.2, -0.6], [1.9, -1.9], [0, -0.9]];
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  pts.slice(1).forEach(([x, y]) => shape.lineTo(x, y));
+  pts.slice(1, -1).reverse().forEach(([x, y]) => shape.lineTo(-x, y));
+  shape.closePath();
+  const wingGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.18, bevelEnabled: true, bevelThickness: 0.2, bevelSize: 0.28, bevelSegments: 2 });
+  wingGeo.rotateX(-Math.PI / 2); // shape y -> -z (forward), depth -> up
+  wingGeo.translate(0, -0.25, 0);
+  const wing = new THREE.Mesh(wingGeo, [skin, under]);
+  group.add(wing);
+  // Raised centre body with the cockpit windows and two engine humps.
+  const hump = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), skin);
+  hump.scale.set(1.2, 0.6, 2.4); hump.position.set(0, 0.05, -0.7);
+  group.add(hump);
+  const win = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), glass);
+  win.scale.set(0.7, 0.3, 0.72); win.position.set(0, 0.4, -2.0);
+  group.add(win);
+  [-1.25, 1.25].forEach((x) => {
+    const eng = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), skin);
+    eng.scale.set(0.5, 0.33, 1.5); eng.position.set(x, 0.1, -0.15);
+    group.add(eng);
+  });
+  // White stripes across each wingtip (on the upper skin).
+  [-1, 1].forEach((side) => {
+    [[4.25, 0.42, 0.9], [3.75, 0.2, 1.1]].forEach(([x, w, len]) => { // a wide and a thin band across the chord
+      const st = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, len), stripe);
+      st.position.set(side * x, 0.13, 0.12 + (4.25 - x) * 0.25);
+      group.add(st);
+    });
+  });
+  group.userData.prop = new THREE.Object3D(); // nothing spins
+  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return group;
+}
+
+// Camouflage skin for Fatso: olive with brown, tan and black blotches (same pattern every time).
+let camoTexture = null;
+function camo() {
+  if (camoTexture) return camoTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#5b6236';
+  g.fillRect(0, 0, 256, 256);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  [['#6b4a2b', 16], ['#b09a6a', 12], ['#1f201b', 9]].forEach(([col, n]) => {
+    g.fillStyle = col;
+    for (let i = 0; i < n; i++) {
+      const x = rnd() * 256; const y = rnd() * 256; const r = 14 + rnd() * 22;
+      for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) { // wraps round the tile
+        g.beginPath();
+        g.ellipse(x + dx, y + dy, r * (1 + rnd() * 0.8), r * (0.55 + rnd() * 0.4), rnd() * Math.PI, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  });
+  camoTexture = new THREE.CanvasTexture(c);
+  camoTexture.colorSpace = THREE.SRGBColorSpace;
+  camoTexture.wrapS = camoTexture.wrapT = THREE.RepeatWrapping;
+  return camoTexture;
+}
+
+// Fatso: a fat barrel body with a ducted propeller at the front, short wings, small tail, bubble cockpit.
+function buildFatso(ringColor = 0x2a2c24) {
+  const group = new THREE.Group();
+  const tex = camo();
+  const skin = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+  const wingTex = tex.clone(); wingTex.repeat.set(2, 0.6); wingTex.needsUpdate = true;
+  const wingSkin = new THREE.MeshLambertMaterial({ map: wingTex });
+  const ring = new THREE.MeshLambertMaterial({ color: ringColor });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1d2330 });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x31475c, transparent: true, opacity: 0.85 });
+  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); group.add(m); return m; };
+  // Barrel: an open tube, a little fatter in the middle, tapering to the tail.
+  const prof = [[1.55, -3.4], [1.75, -2.2], [1.8, -0.6], [1.65, 1.2], [1.2, 2.8], [0.75, 3.6]].map(([r, z]) => new THREE.Vector2(r, z));
+  const body = add(new THREE.LatheGeometry(prof, 24), skin, 0, 0, 0);
+  body.rotation.x = Math.PI / 2; // lathe axis (y) -> z
+  body.rotation.y = Math.PI;
+  const lip = add(new THREE.TorusGeometry(1.55, 0.22, 10, 28), ring, 0, 0, -3.4); // duct lip
+  lip.rotation.y = 0;
+  add(new THREE.SphereGeometry(0.76, 14, 8), skin, 0, 0, 3.55).scale.z = 0.7; // tail cap
+  const hub = add(new THREE.SphereGeometry(0.42, 12, 8), dark, 0, 0, -2.75);
+  hub.scale.z = 1.4;
+  const prop = new THREE.Group();
+  prop.position.set(0, 0, -2.8);
+  [0, Math.PI / 2].forEach((a) => { const b = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.3, 0.1), dark); b.rotation.z = a; prop.add(b); });
+  group.add(prop);
+  add(new THREE.BoxGeometry(7.6, 0.32, 1.9), wingSkin, 0, -0.55, -0.4);       // short wings
+  add(new THREE.BoxGeometry(3.4, 0.22, 1.0), wingSkin, 0, 0.15, 3.2);         // small tailplane
+  add(new THREE.BoxGeometry(0.22, 1.6, 1.1), wingSkin, 0, 1.45, 3.15);        // fin
+  const bubble = add(new THREE.SphereGeometry(0.82, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, 0, 1.55, -0.6); // bubble cockpit
+  bubble.scale.z = 1.35;
+  group.userData.prop = prop;
+  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return group;
+}
+
+// A plane model by id; rivals pass their colours (Stealth stripes, Fatso duct ring).
+function buildModel(id, body, wing) {
+  if (id === 'stealth') return buildStealth(body ?? 0xffffff);
+  if (id === 'fatso') return buildFatso(body ?? 0x2a2c24);
+  return buildPlane(body, wing);
+}
+// A plane holder whose model can be swapped; the holder carries the position and rotation.
+function planeHolder() {
+  const g = new THREE.Group();
+  g.rotation.order = 'YXZ';
+  g.userData.models = {};
+  scene.add(g);
+  return g;
+}
+function setModel(holder, id, make) {
+  if (holder.userData.id === id) return;
+  holder.userData.id = id;
+  if (!holder.userData.models[id]) holder.userData.models[id] = make();
+  holder.clear();
+  holder.add(holder.userData.models[id]);
+  holder.userData.prop = holder.userData.models[id].userData.prop;
+  holder.userData.seeThrough = undefined;
+}
+
+const plane = planeHolder();
+setModel(plane, 'classic', () => buildModel('classic'));
 
 // See-through: a respawned plane can't bump or be bumped for a moment.
 function setSeeThrough(group, on) {
@@ -193,12 +325,10 @@ function setSeeThrough(group, on) {
   });
 }
 
-// Race rivals: same plane, their own colours.
-const rivalPlanes = RIVALS.map((r) => {
-  const g = buildPlane(r.body, r.wing);
-  g.rotation.order = 'YXZ';
+// Race rivals: their own colours, on the plane each one flies this race.
+const rivalPlanes = RIVALS.map(() => {
+  const g = planeHolder();
   g.visible = false;
-  scene.add(g);
   return g;
 });
 
@@ -270,6 +400,8 @@ const flight = {
   push: new THREE.Vector3(),   // shove from a bump (race)
   yaw: 0, pitch: 0, roll: 0, // radians; roll > 0 = right bank
   speed: CRUISE_SPEED,
+  plane: PLANES.classic,
+  trick: null, // Stealth stunt in Free Flight: { kind: 'loop' | 'roll', dir, t, dur, ... }
   boost: 1,
   boostLocked: false,
   boosting: false,
@@ -278,10 +410,26 @@ const flight = {
 };
 
 const input = { roll: 0, pitch: 0, boost: false, throttle: 0 };
-// Free Flight throttle (phone slider): cruise 50-95 m/s, boost stays 70% above it.
-const THROTTLE_MIN = CRUISE_SPEED;
-const THROTTLE_MAX = 95;
-const freeCruise = () => THROTTLE_MIN + (THROTTLE_MAX - THROTTLE_MIN) * input.throttle;
+// Free Flight throttle (phone slider): from the plane's cruise to 1.9x it (Classic 50-95 m/s);
+// boost stays the plane's boost ratio above it (Classic 70%, Stealth 85%, Fatso 40%).
+const THROTTLE_TOP = 1.9;
+const freeCruise = (P = flight.plane) => P.cruise * (1 + (THROTTLE_TOP - 1) * input.throttle);
+
+// The plane you fly (main menu), remembered in this browser.
+let planeId = (() => { try { const v = localStorage.getItem(PLANE_KEY); return PLANES[v] ? v : 'classic'; } catch (_) { return 'classic'; } })();
+function changePlane(step) {
+  const i = PLANE_ORDER.indexOf(planeId);
+  planeId = PLANE_ORDER[(i + step + PLANE_ORDER.length) % PLANE_ORDER.length];
+  try { localStorage.setItem(PLANE_KEY, planeId); } catch (_) { /* storage blocked */ }
+  usePlane();
+  renderMenu();
+}
+function usePlane() {
+  flight.plane = PLANES[planeId];
+  setModel(plane, planeId, () => buildModel(planeId));
+  sendPlane();
+}
+const planeName = (id) => (PLANES[id] || PLANES.classic).name;
 const prevPos = new THREE.Vector3();
 
 function resetFlight(spawn = PARIS_SPAWN) {
@@ -289,7 +437,8 @@ function resetFlight(spawn = PARIS_SPAWN) {
   flight.yaw = spawn.yaw;
   flight.pitch = 0;
   flight.roll = 0;
-  flight.speed = gameMode === 'free' ? freeCruise() : CRUISE_SPEED;
+  flight.trick = null;
+  flight.speed = gameMode === 'free' ? freeCruise() : flight.plane.cruise;
   flight.boost = 1;
   flight.boostLocked = false;
   flight.boosting = false;
@@ -344,16 +493,57 @@ function stepFlight(dt) {
   if (flight.pos.y >= ceiling - 4) flight.notice = { text: 'Max altitude', info: false };
 
   prevPos.copy(flight.pos);
-  const cruise = gameMode === 'free' ? freeCruise() : CRUISE_SPEED;
-  if (gameMode === 'free') flight.topCruise = Math.max(flight.topCruise || 0, cruise);
-  stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost, cruise, boostSpeed: cruise * 1.7 }, dt, ceiling);
+  const P = flight.plane;
+  const free = gameMode === 'free';
+  const cruise = free ? freeCruise() : P.cruise;
+  if (free) flight.topCruise = Math.max(flight.topCruise || 0, cruise);
+  if (flight.trick) stepTrick(dt, ceiling);
+  else stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost, cruise: free ? cruise : 0, boostSpeed: free ? cruise * (P.boost / P.cruise) : 0 }, dt, ceiling);
   if (onCourse()) checkRing(prevPos, flight.pos);
   if (state !== 'flight') return; // finished through the gate
 
   flight.time += dt;
 
-  // Crash checks.
-  if (hits(flight.pos)) crash();
+  // Crash checks. Fatso can't crash: it bounces off and has to build its speed up again.
+  if (hits(flight.pos, P.radius)) {
+    if (P.invincible) {
+      flight.trick = null;
+      bounce(flight, prevPos, hits);
+      if (flight.speed === 0 && performance.now() - (stepFlight.lastThud || 0) > 350) { stepFlight.lastThud = performance.now(); audio.thud(); }
+    } else crash();
+  }
+}
+
+// Stealth stunts (Free Flight only, from a swipe on the phone): the game flies them.
+// Loop: a full circle pitching up, about 2 s. Barrel roll: a full roll flying straight, about 1 s.
+const TRICK_TIME = { loop: 2.0, roll: 1.0 };
+function startTrick(kind, dir = 1) {
+  if (state !== 'flight' || gameMode !== 'free' || !flight.plane.tricks || flight.trick) return;
+  const back = forwardVector(flight.yaw, 0, new THREE.Vector3());
+  flight.trick = {
+    kind, dir, t: 0, dur: TRICK_TIME[kind], pitch0: flight.pitch, roll0: flight.roll, speed: flight.speed,
+    // The loop is watched from a fixed point behind and beside where it starts.
+    cam: kind === 'loop' ? flight.pos.clone().addScaledVector(back, -46).add(new THREE.Vector3(back.z, 0, -back.x).multiplyScalar(-18)).setY(flight.pos.y + 14) : null,
+  };
+  audio.ui('select');
+}
+function stepTrick(dt, ceiling) {
+  const k = flight.trick;
+  k.t = Math.min(k.t + dt, k.dur);
+  const u = k.t / k.dur;
+  const e = u - Math.sin(2 * Math.PI * u) / (2 * Math.PI); // eases in and out
+  if (k.kind === 'loop') {
+    flight.pitch = k.pitch0 + 2 * Math.PI * e;
+    flight.roll = k.roll0 * Math.max(0, 1 - u * 5); // wings level first
+  } else {
+    flight.roll = k.roll0 + 2 * Math.PI * e * k.dir;
+  }
+  forwardVector(flight.yaw, flight.pitch, flight.vel).multiplyScalar(k.speed);
+  flight.pos.addScaledVector(flight.vel, dt);
+  flight.pos.y = Math.min(flight.pos.y, ceiling);
+  flight.speed = k.speed;
+  flight.boosting = false;
+  if (k.t >= k.dur) { flight.pitch = k.pitch0; flight.roll = k.roll0; flight.trick = null; }
 }
 
 function syncPlane() {
@@ -369,6 +559,14 @@ const camLook = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 
 function placeChaseCamera(snap, dt = 0.016) {
+  const k = flight.trick;
+  if (k && k.cam) { // loop: hold the camera and watch the plane go round
+    camera.position.lerp(k.cam, 1 - Math.exp(-4 * dt));
+    camLook.lerp(flight.pos, 1 - Math.exp(-10 * dt));
+    camera.up.set(0, 1, 0);
+    camera.lookAt(camLook);
+    return;
+  }
   const back = forwardVector(flight.yaw, flight.pitch * 0.5, tmp);
   camTarget.copy(flight.pos).addScaledVector(back, -24);
   camTarget.y += 7.5;
@@ -383,7 +581,7 @@ function placeChaseCamera(snap, dt = 0.016) {
   }
   const floor = parisWorld.terrainAt(camera.position.x, camera.position.z) + 2;
   if (camera.position.y < floor) camera.position.y = floor;
-  camera.up.set(Math.sin(flight.roll) * 0.18, 1, 0).normalize();
+  camera.up.set(k ? 0 : Math.sin(flight.roll) * 0.18, 1, 0).normalize();
   camera.lookAt(camLook);
 }
 
@@ -426,14 +624,15 @@ const ringGroups = new Map(); // course id -> { group, meshes }
 // ---------------------------------------------------------------------------
 // Ghost: a see-through replay of your best run on the course
 // ---------------------------------------------------------------------------
-const ghostPlane = buildPlane();
-ghostPlane.rotation.order = 'YXZ';
+// Your own best in the plane you're flying, drawn as that plane.
+const ghostPlane = planeHolder();
 const ghostMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false });
-ghostPlane.traverse((o) => { if (o.isMesh) o.material = ghostMat; });
+const ghostModel = (id) => () => { const m = buildModel(id); m.traverse((o) => { if (o.isMesh) o.material = ghostMat; }); return m; };
+setModel(ghostPlane, 'classic', ghostModel('classic'));
 ghostPlane.visible = false;
-scene.add(ghostPlane);
 
-const ghostKey = (id) => `tiltflight.ghost.${id}.v${COURSE_VER[id]}`;
+// Classic ghosts keep the old key (saved before there were other planes).
+const ghostKey = (id, pid = planeId) => (pid === 'classic' ? `tiltflight.ghost.${id}.v${COURSE_VER[id]}` : `tiltflight.ghost.${id}.${pid}.v${COURSE_VER[id]}`);
 let ghostOn = (() => { try { return localStorage.getItem(GHOST_SETTING_KEY) !== 'off'; } catch (_) { return true; } })();
 let ghost = null; // { t, f: [x,y,z,yaw,pitch,roll, ...] every GHOST_SAMPLE s, rings: [time at each ring] }
 let rec = null;   // the run being recorded, same shape
@@ -560,7 +759,7 @@ function loadRaceList(id, skill) {
 }
 function saveRaceResult(id, skill, place, t) {
   const list = loadRaceList(id, skill);
-  list.push({ place, t, date: new Date().toISOString() });
+  list.push({ place, t, date: new Date().toISOString(), plane: planeId });
   list.sort((a, b) => a.place - b.place || a.t - b.t);
   try { localStorage.setItem(raceListKey(id, skill), JSON.stringify(list.slice(0, 10))); } catch (_) { /* storage blocked */ }
   const old = loadRaceBest(id, skill);
@@ -660,6 +859,7 @@ function controllerMode(s) {
 
 function setState(next) {
   state = next;
+  if (next === 'center') sendPlane();
   const visible = {
     title: 'ui-title', menu: 'ui-menu', courses: 'ui-courses', records: 'ui-records',
     center: 'ui-center', over: 'ui-over', paused: 'ui-paused',
@@ -696,6 +896,10 @@ function sendMode() {
   const mode = controllerMode(state);
   if (controllerConnected && mode) socket.emit('mode', mode);
 }
+// The phone needs the plane for its throttle label (mph) and, for Stealth, the trick pad (Free Flight only).
+function sendPlane() {
+  if (controllerConnected) socket.emit('plane', { cruise: Math.round(flight.plane.cruise * MPH), top: THROTTLE_TOP, tricks: !!flight.plane.tricks && gameMode === 'free' });
+}
 
 function bestTrial(id) {
   const r = loadTrial(id);
@@ -709,6 +913,8 @@ function medal(place) {
 
 function renderMenu() {
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
+  $('menu-plane').textContent = planeName(planeId);
+  $('menu-plane-tag').textContent = PLANES[planeId].tag;
   highlight('menu-options', menuIndex);
 }
 
@@ -776,12 +982,13 @@ function renderRecords() {
   highlight('records-options', recRow);
   const race = c && rec3.mode === 1;
   const list = race ? loadRaceList(c.id, skill) : (c ? loadTrial(c.id) : loadRecords());
+  const tag = (r) => { const id = PLANES[r.plane] ? r.plane : 'classic'; return `<span class="plane-tag ${id}"><i></i>${planeName(id)}</span>`; }; // older records: Classic
   const when = (r) => { const d = new Date(r.date); return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; };
   $('records-list').innerHTML = [0, 1, 2].map((i) => {
     const r = list[i];
-    if (!r) return `<li class="${race ? 'race-row ' : ''}missing"><span class="rank">${i + 1}.</span>${race ? '<span class="time">—</span>' : ''}<span class="time">—</span><span class="date">—</span></li>`;
-    if (race) return `<li class="race-row${i === 0 ? ' top' : ''}"><span class="rank">${i + 1}.</span>${medal(r.place)}<span class="time">${formatTime(r.t)}</span><span class="date">${when(r)}</span></li>`;
-    return `<li class="${i === 0 ? 'top' : ''}"><span class="rank">${i + 1}.</span><span class="time">${formatTime(r.t)}</span>`
+    if (!r) return `<li class="${race ? 'race-row ' : ''}missing"><span class="rank">${i + 1}.</span>${race ? '<span class="time">—</span>' : ''}<span class="time">—</span><span class="plane-tag"></span><span class="date">—</span></li>`;
+    if (race) return `<li class="race-row${i === 0 ? ' top' : ''}"><span class="rank">${i + 1}.</span>${medal(r.place)}<span class="time">${formatTime(r.t)}</span>${tag(r)}<span class="date">${when(r)}</span></li>`;
+    return `<li class="${i === 0 ? 'top' : ''}"><span class="rank">${i + 1}.</span><span class="time">${formatTime(r.t)}</span>${tag(r)}`
       + `<span class="date">${r.top ? `top ${Math.round((r.top / 3.6) * MPH)} mph · ` : ''}${when(r)}</span></li>`;
   }).join('');
   $('records-caption').textContent = c ? (race ? `${c.name} · Race · ${RIVAL_SKILLS[skill].label} rivals · best place first` : `${c.name} · Time Trial · fastest first`) : 'Free Flight · longest flights first';
@@ -826,7 +1033,8 @@ function renderOver() {
 // the background, and their times fill in here as they finish.
 function raceBoardRows() {
   return standings(race).map((e, i) => {
-    const name = e.isPlayer ? 'You' : e.ps.name;
+    const p = e.isPlayer ? flight.plane : e.p.plane;
+    const name = `${e.isPlayer ? 'You' : e.ps.name}${p && p.id !== 'classic' ? ` <small>· ${p.name}</small>` : ''}`;
     const color = e.isPlayer ? '#ff7a1a' : `#${e.ps.body.toString(16).padStart(6, '0')}`;
     let time = e.finish != null ? formatTime(e.finish) : 'racing…';
     if (e.isPlayer && e.finish == null) time = 'DNF';
@@ -867,12 +1075,14 @@ function startCentering(resume) {
     ringIndex = 0;
     rewinds = 0;
     ghost = gameMode === 'trial' ? loadGhost(course.id) : null;
+    setModel(ghostPlane, planeId, ghostModel(planeId));
     rec = gameMode === 'trial' ? { t: 0, f: [], rings: [] } : null;
     endRace();
     if (gameMode === 'race') {
       const slot = Math.floor(Math.random() * 4); // random grid spot
       resetFlight(gridSpot(course, slot));
       race = createRace(course, rivalSkill, { hits, ceiling: PARIS_CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight });
+      race.bots.forEach((b, i) => { const id = b.p.plane.id; setModel(rivalPlanes[i], id, () => buildModel(id, RIVALS[i].body, RIVALS[i].wing)); });
       syncRivals();
     } else {
       resetFlight(gameMode === 'trial' ? course.spawn : PARIS_SPAWN);
@@ -960,7 +1170,7 @@ function endRun(crashed) {
   } else if (gameMode === 'trial') {
     lastRun = { time: flight.time, crashed, finished: false, best: false, rewinds };
   } else {
-    lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6) }), rewinds: 0 };
+    lastRun = { time: flight.time, crashed, finished: false, best: saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6), plane: planeId }), rewinds: 0 };
     if (lastRun.best) audio.newRecord();
   }
   overIndex = 0;
@@ -968,8 +1178,9 @@ function endRun(crashed) {
 
 function finishTrial() {
   audio.finish();
-  const best = saveTo(trialKey(course.id), flight.time, false);
-  if (best && rec) {
+  const best = saveTo(trialKey(course.id), flight.time, false, { plane: planeId });
+  const mine = loadGhost(course.id);
+  if (rec && (!mine || flight.time < mine.t)) { // the ghost is your best in this plane
     recordFrame();
     rec.t = flight.time;
     saveGhost(course.id, rec);
@@ -993,7 +1204,7 @@ function finishRace() {
 
 function crash() {
   if (state !== 'flight') return;
-  explode(flight.pos.clone(), flight.vel.clone());
+  explode(flight.pos.clone(), flight.vel.clone(), flight.plane.id === 'stealth' ? [0x2b2e33, 0x23262a, 0xffffff, 0xffc04d] : null);
   plane.visible = false;
   audio.crash();
   if (gameMode === 'race') {
@@ -1024,12 +1235,17 @@ function onButton(name) {
         changeSensitivity(name === 'left' ? -1 : 1);
         return;
       }
+      if (current === 'plane' && (name === 'left' || name === 'right')) {
+        changePlane(name === 'left' ? -1 : 1);
+        return;
+      }
       if (name === 'ok') {
         if (current === 'free') startFree();
         if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
         if (current === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
         if (current === 'records') { recRow = 0; setState('records'); }
         if (current === 'sensitivity') changeSensitivity(1);
+        if (current === 'plane') changePlane(1);
         return;
       }
       menuIndex = moveIndex(name, menuIndex, items.length);
@@ -1070,6 +1286,8 @@ function onButton(name) {
         setState('over');
       }
       if (name === 'rewind' && onCourse()) rewind();
+      if (name === 'trick-loop') startTrick('loop');
+      if (name === 'trick-left' || name === 'trick-right') startTrick('roll', name === 'trick-left' ? -1 : 1);
       break;
     case 'over': {
       const items = $('over-options').children;
@@ -1093,7 +1311,7 @@ function onButton(name) {
 function onControllerStatus(connected) {
   const wasConnected = controllerConnected;
   controllerConnected = connected;
-  if (connected) socket.emit('volume', audio.volumes); // the phone's sliders start where you left them
+  if (connected) { socket.emit('volume', audio.volumes); sendPlane(); } // the phone's sliders start where you left them
   if (connected && !wasConnected) {
     if (state === 'paused') {
       if (pausedFrom === 'run') startCentering(true);
@@ -1339,6 +1557,7 @@ fetch('/api/info')
 // ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
+usePlane();
 resetFlight();
 setState('title');
 
@@ -1404,7 +1623,7 @@ function frame() {
   const flyingNow = plane.visible && ['flight', 'countdown', 'rewinding'].includes(state) || (state === 'paused' && resumeAfterCenter);
   camera.getWorldDirection(camDir);
   try { audio.update({
-    flying: flyingNow, speed: state === 'flight' ? flight.speed : (gameMode === 'free' ? freeCruise() : CRUISE_SPEED), cruise: CRUISE_SPEED,
+    flying: flyingNow, speed: state === 'flight' ? flight.speed : (gameMode === 'free' ? freeCruise() : flight.plane.cruise), cruise: flight.plane.cruise, plane: flight.plane.id,
     boosting: state === 'flight' && flight.boosting, agl: flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z),
     listener: camera.position, forward: camDir,
     rivals: race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : [],
@@ -1427,6 +1646,9 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
+  get plane() { return { id: planeId, trick: flight.trick && flight.trick.kind }; },
+  setPlane(id) { if (PLANES[id]) { planeId = id; usePlane(); renderMenu(); } },
+  trick(kind, dir) { startTrick(kind, dir); },
   get audio() { return { running: audio.running, volumes: audio.volumes, loaded: audio.loaded }; },
   get graphics() { return 'high'; },
   get input() { return { ...input }; },
@@ -1444,5 +1666,5 @@ window.__tiltFlight = {
   get ghost() { return { on: ghostOn, has: !!ghost, visible: ghostPlane.visible, t: ghost && ghost.t, x: ghostPlane.position.x, z: ghostPlane.position.z, frames: rec ? rec.f.length / 6 : 0 }; },
   courses: courses.map((c) => ({ id: c.id, rings: c.rings.map((r) => ({ pos: r.pos, normal: r.normal, gate: r.gate })) })),
   // Test only: place the plane (used to check ring detection without flying).
-  teleport(x, y, z, yaw) { flight.pos.set(x, y, z); flight.yaw = yaw; flight.pitch = 0; flight.roll = 0; },
+  teleport(x, y, z, yaw) { flight.pos.set(x, y, z); flight.yaw = yaw; flight.pitch = 0; flight.roll = 0; syncPlane(); },
 };

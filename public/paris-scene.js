@@ -11,14 +11,14 @@ let DETAIL = 1100;          // dormers, chimneys, awnings, lamps and cars this c
 const TREE_NEAR = 800;      // trees this close get the detailed model
 const MAX_JOBS = 3;
 
-export async function createParis(scene, renderer, { radius }) {
+export async function createParis(scene, renderer, { radius, maxRadius = radius }) {
   const paris = await loadParis();
   const { meta, terrain } = paris;
   const S = meta.scale;
   const TILE = meta.tile;
   const [TX, TZ] = meta.tiles;
   const [GX, GZ] = meta.origin;
-  const hits = makeParisHitTest(paris, radius);
+  const hits = makeParisHitTest(paris, radius, maxRadius);
 
   const group = new THREE.Group();
   group.visible = true;

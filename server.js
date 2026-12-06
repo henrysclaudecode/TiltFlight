@@ -118,6 +118,7 @@ io.on('connection', (socket) => {
 
     socket.on('mode', (mode) => controller?.emit('mode', mode));
     socket.on('volume', (v) => controller?.emit('volume', v)); // saved volumes -> the phone's sliders
+    socket.on('plane', (p) => controller?.emit('plane', p)); // the chosen plane: throttle range, trick pad
 
     socket.on('disconnect', () => {
       if (screen === socket) screen = null;

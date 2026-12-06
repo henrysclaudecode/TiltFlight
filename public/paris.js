@@ -306,7 +306,8 @@ export function footprintDistanceRings(rings, x, z) {
   return d;
 }
 
-export function makeParisHitTest(paris, radius) {
+// radius: the default collision sphere; gridRadius: the largest radius test() will be asked about.
+export function makeParisHitTest(paris, radius, gridRadius = radius) {
   const solids = []; // { rings, bottom, top, minX, maxX, minZ, maxZ } or a tree { x, z, y, r }
   forEachBuilding(paris.city, null, (b) => {
     const r0 = b.rings[0];
@@ -354,10 +355,11 @@ export function makeParisHitTest(paris, radius) {
     const r = Math.max(2, cr * 0.75);
     solids.push({ tree: true, x: t.x, z: t.z, y: y + th * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });
   });
+  const defaultRadius = radius;
   const grid = new Map();
   solids.forEach((s, idx) => {
-    for (let i = Math.floor((s.minX - radius) / CELL); i <= Math.floor((s.maxX + radius) / CELL); i++) {
-      for (let j = Math.floor((s.minZ - radius) / CELL); j <= Math.floor((s.maxZ + radius) / CELL); j++) {
+    for (let i = Math.floor((s.minX - gridRadius) / CELL); i <= Math.floor((s.maxX + gridRadius) / CELL); i++) {
+      for (let j = Math.floor((s.minZ - gridRadius) / CELL); j <= Math.floor((s.maxZ + gridRadius) / CELL); j++) {
         const key = i * 100000 + j;
         let list = grid.get(key);
         if (!list) grid.set(key, (list = []));
@@ -365,8 +367,8 @@ export function makeParisHitTest(paris, radius) {
       }
     }
   });
-  const test = (p) => {
-    if (p.y < terrainAt(paris.terrain, p.x, p.z) + 1.6) return true; // the ground
+  const test = (p, radius = defaultRadius) => {
+    if (p.y < terrainAt(paris.terrain, p.x, p.z) + 1.6 * (radius / 3.2)) return true; // the ground
     // the quay walls: the ground a wingspan away (the river edge is a sheer drop)
     const r = radius * 0.8;
     if (p.y < Math.max(terrainAt(paris.terrain, p.x + r, p.z), terrainAt(paris.terrain, p.x - r, p.z), terrainAt(paris.terrain, p.x, p.z + r), terrainAt(paris.terrain, p.x, p.z - r)) + 0.5) return true;

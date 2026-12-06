@@ -435,7 +435,15 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
 }
 
 .records li.missing .time, .records li.missing .date { color: var(--muted); }
-.records li.race-row { grid-template-columns: auto auto 1fr auto; }
+.records li.race-row { grid-template-columns: auto auto 1fr auto auto; }
+.records li { grid-template-columns: 2.4em 1fr auto auto; }
+/* Which plane set the record (older records: Classic) */
+.plane-tag { display: inline-flex; align-items: center; gap: 0.4em; font-size: 0.75em; color: var(--muted); align-self: center; white-space: nowrap; }
+.plane-tag i { width: 0.75em; height: 0.75em; border-radius: 50%; display: inline-block; }
+.plane-tag.classic i { background: #ff7a1a; }
+.plane-tag.stealth i { background: #2b2e33; box-shadow: 0 0 0 2px #fff; }
+.plane-tag.fatso i { background: repeating-linear-gradient(45deg, #5b6236 0 3px, #6b4a2b 3px 6px, #b09a6a 6px 8px); }
+.plane-sub { display: block; font-size: 0.6em; color: var(--muted); margin-top: 0.15em; }
 #records-caption { text-align: center; margin: 1.2vh 0 0.6vh; }
 
 /* Press to start (sound needs a click on this page) */
@@ -450,3 +458,5 @@ body.gated .panel-screen, body.gated #hud { display: none !important; }
 }
 .gate-btn:hover { filter: brightness(1.08); }
 .gate-btn:active { transform: translateY(3px); box-shadow: 0 3px 0 rgba(0,0,0,0.25); }
+.options li[data-action="plane"] { flex-wrap: wrap; row-gap: 0; }
+.options li[data-action="plane"] .plane-sub { flex-basis: 100%; text-align: left; }

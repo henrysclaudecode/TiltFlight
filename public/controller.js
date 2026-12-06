@@ -160,6 +160,7 @@
     }
     // Time trial: same flight controls, with Rewind in place of the tilt circle.
     $('screen-flight').classList.toggle('trial', m === 'trial');
+    $('screen-flight').classList.toggle('tricks', m === 'flight' && plane.tricks);
     if (m === 'menu' || m === 'center' || m === 'wait') show(m);
     if (FLYING_MODES.includes(m)) show('flight');
     if (m === 'flight') requestAnimationFrame(drawThrottle);
@@ -247,13 +248,14 @@
   // Throttle slider: only a drag that starts on it moves it; light notches at the
   // four marked speeds (a short buzz when you cross one).
   const NOTCHES = [0, 1 / 3, 2 / 3, 1];
+  let plane = { cruise: 50, top: 1.9, tricks: false }; // cruise in mph
   function drawThrottle() {
     const track = $('throttle-track');
     const knobH = $('throttle-knob').offsetHeight || 36;
     const room = Math.max(0, track.clientHeight - knobH);
     $('throttle-knob').style.bottom = `${throttle * room}px`;
     $('throttle-fill').style.height = `${throttle * room + knobH / 2}px`;
-    $('throttle-value').textContent = `${Math.round(((50 + 45 * throttle) * 2.23694) / 2.25)} mph`; // game m/s (city at 2.25x) -> mph
+    $('throttle-value').textContent = `${Math.round(plane.cruise * (1 + (plane.top - 1) * throttle))} mph`; // the plane's cruise range (sent by the screen)
   }
   function setThrottle(v) {
     let t = Math.min(1, Math.max(0, v));
@@ -286,6 +288,32 @@
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('lostpointercapture', end);
+  })();
+
+  // Trick pad (Stealth, Free Flight): swipe up = loop, left / right = barrel roll. The screen flies it.
+  (function trickPad() {
+    const pad = $('trick-pad');
+    let start = null;
+    const SWIPE = 28; // px
+    pad.addEventListener('pointerdown', (e) => { e.preventDefault(); start = { x: e.clientX, y: e.clientY, id: e.pointerId }; try { pad.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointer */ } });
+    const finish = (e) => {
+      if (!start || e.pointerId !== start.id) return;
+      let dx = e.clientX - start.x; let dy = e.clientY - start.y;
+      start = null;
+      // the layout may be rotated to keep the controls the right way up
+      const a = -layoutAngle * Math.PI / 180;
+      [dx, dy] = [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
+      if (Math.hypot(dx, dy) < SWIPE) return;
+      let name = null;
+      if (Math.abs(dx) > Math.abs(dy)) name = dx < 0 ? 'trick-left' : 'trick-right';
+      else if (dy < 0) name = 'trick-loop';
+      if (!name) return;
+      emitBtn(name);
+      pad.classList.add('fired');
+      setTimeout(() => pad.classList.remove('fired'), 250);
+    };
+    pad.addEventListener('pointerup', finish);
+    pad.addEventListener('pointercancel', () => { start = null; });
   })();
 
   function setBoost(on) {
@@ -406,6 +434,12 @@
       $('wait-text').textContent = 'Reconnecting…';
     });
     socket.on('mode', setMode);
+    socket.on('plane', (p) => {
+      if (!p) return;
+      plane = { cruise: +p.cruise || 50, top: +p.top || 1.9, tricks: !!p.tricks };
+      $('screen-flight').classList.toggle('tricks', mode === 'flight' && plane.tricks);
+      drawThrottle();
+    });
     socket.on('volume', (v) => {
       if (!v || document.querySelector('.vol-track.dragging')) return;
       volumes.music = Math.min(1, Math.max(0, +v.music || 0)); volumes.sfx = Math.min(1, Math.max(0, +v.sfx || 0));
