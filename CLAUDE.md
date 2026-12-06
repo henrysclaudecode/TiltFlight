@@ -43,7 +43,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
 - Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof (small: roof-garden planters, capped at 7 m real; OSM tree heights > 35 m are terrace heights and ignored).
 - The Jardin Atlantique (OSM 400154236, building=roof) is a slab 17 m up on pillars over the Montparnasse tracks (bake.py SLAB_IDS); the Tribunal de Paris is glass (GLASS_IDS).
-- The Pont Marie is raised (bridges.js LIFT, 4.4 game m at the crown, ramps at the ends; its OSM pavements are merged in) so the seine ring under its arch fits with ~1.5 m to spare: a deliberately tight gap. Courses can pin a ring: `pins: [[lon, lat]]`. Rivals hold the route height when the route goes through a gap (race.js feelers).
+- The Pont Marie is raised (bridges.js LIFT, 6.4 game m at the crown, ramps at the ends; its OSM pavements are merged in) so the seine ring under its arch fits with ~1.5 m to spare: a deliberately tight gap. Courses can pin a ring: `pins: [[lon, lat]]`. Rivals hold the route height when the route goes through a gap (race.js feelers).
 - One edge: buildings, ground, roads, trees and bridges all stop at EDGE (BAND + 200 game m outside the Peripherique); the plane turns back at BAND. Beyond: plain terrain, then the outer ground framing the map box (not under it: that z-fought with the river).
 - Units on screen are imperial (mph, ft above the ground), converted from real metres (game m / 2.25). Rival altitude floors follow the route (race.js), not sea level.
 - Sound: public/audio.js (Web Audio, big screen only; unlocked by the "Press to start" button, body.gated).
@@ -57,4 +57,5 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
   - Sky: public/horizon.js has the sky dome with clouds, a haze colour (also the fog), the hills round Paris and La Defense, all drawn behind the city and following the camera.
   - Facades: 7 variants (bay width, window size, balconies, string courses, tone, painted shop fronts) keyed from base and wall top. The shader and the worker's bayOf must stay in step.
   - Streets: kerbs, dashed centre lines and zebra crossings in buildGround (near tiles only). Plane trees have pale mottled bark and flatter crowns.
-  - The DEM is smoothed with grey_opening in bake.py, which removes building bumps before the gaussian.
+  - The DEM is smoothed with grey_opening in bake.py (removes building bumps; water counts as high so islands survive), then land within ~70 m real of the Seine gets a floor of QUAY = 10 game m: the DEM can't tell quays from water. Without it the islands sink to river level and bridges.js skips every bridge (no bank). Check the bridges after any terrain change.
+  - River mesh: bank vertices (diagonal neighbours too) snap into the quay wall's body (water 0.2 m, land 0.9 m inland), so the step is hidden inside the wall. Water points with no wet grid corner take the nearest wet corners' level.

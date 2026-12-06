@@ -35,9 +35,9 @@ export const PARIS_COURSES = [
     difficulty: 'Medium',
     radius: 90,
     ringCount: 25,
-    pins: [[2.35726, 48.85268]], // a ring under the middle of the Pont Marie's arch
+    pins: [[2.35722, 48.85264]], // a ring under the middle of the Pont Marie's arch
     points: [ // round the Ile Saint-Louis, low over the water, under the Pont Marie
-      [2.35457, 48.85398, 30], [2.35726, 48.85268, 8], [2.35834, 48.85216, 10], [2.36220, 48.85106, 44], [2.35900, 48.84960, 36],
+      [2.35457, 48.85398, 30], [2.35722, 48.85264, 8], [2.35834, 48.85216, 10], [2.36220, 48.85106, 44], [2.35900, 48.84960, 36],
       [2.35526, 48.85019, 30], [2.35300, 48.85120, 34], [2.35248, 48.85381, 34],
     ],
   },

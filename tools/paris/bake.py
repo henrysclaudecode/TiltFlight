@@ -9,8 +9,9 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import Polygon, MultiPolygon, LineString, Point, box
 from shapely.validation import make_valid
+from shapely import contains_xy
 from shapely.strtree import STRtree
-from scipy.ndimage import gaussian_filter, grey_opening
+from scipy.ndimage import gaussian_filter, grey_opening, distance_transform_edt
 
 S = 2.25                       # game metres per real metre
 LON0, LAT0 = 2.3375, 48.859    # map centre
@@ -116,12 +117,33 @@ H = (mosaic[y0, x0] * (1 - fx) * (1 - fy) + mosaic[y0, x0 + 1] * fx * (1 - fy)
      + mosaic[y0 + 1, x0] * (1 - fx) * fy + mosaic[y0 + 1, x0 + 1] * fx * fy)
 # the elevation tiles include big buildings (Montparnasse, the Front de Seine towers): an opening
 # removes bumps narrower than ~200 m (real) and keeps the hills (Montmartre, Belleville)
-H = grey_opening(H, size=(11, 11))
+# Water counts as high ground for the opening, otherwise the islands and quays (narrow land between
+# river arms) are opened down to the water's level and the bridges lose their banks.
+wet = np.zeros(H.shape, bool); seine = np.zeros(H.shape, bool)
+for kind, oid, fw, t, rings in data['areas']:
+    if kind == 'g' and (t.get('natural') == 'water' or t.get('waterway') in ('riverbank', 'dock', 'canal') or t.get('landuse') in ('basin', 'reservoir')):
+        for p in polys(rings):
+            if p.area < 4000:
+                continue
+            bx0, bz0, bx1, bz1 = p.bounds
+            i0, i1 = max(0, int((bx0 - GX0) / TS)), min(NX - 1, int((bx1 - GX0) / TS) + 1)
+            j0, j1 = max(0, int((bz0 - GZ0) / TS)), min(NZ - 1, int((bz1 - GZ0) / TS) + 1)
+            II, JJ = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
+            m = contains_xy(p, GX0 + II * TS, GZ0 + JJ * TS)
+            wet[JJ[m], II[m]] = True
+            if p.area > 200000:
+                seine[JJ[m], II[m]] = True
+H = np.where(wet, H, np.minimum(H, grey_opening(np.where(wet, 1e4, H), size=(11, 11))))
 H = gaussian_filter(H, 2.5)
 inside = np.array([[outside_by(x, z) < 0 for x in gx] for z in gz])
 river = float(np.percentile(H[inside], 2))
 print('terrain: river level', round(river, 1), 'max', round(float(H[inside].max()), 1))
 H = np.maximum(H - river, 0) * S
+# the elevation tiles can't tell the quays from the water once the roofs are gone: the Seine's
+# quays and islands stand at least ~4.4 m (real) above the water, fading out over ~150 m inland
+QUAY = 10.0
+near = np.clip((distance_transform_edt(~seine) * TS / S - 70) / 80, 0, 1)
+H = np.where(seine, H, np.maximum(H, QUAY * (1 - near)))
 
 # water flattens the terrain to the river level
 RIVER = 0.0

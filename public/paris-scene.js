@@ -199,18 +199,26 @@ export async function createParis(scene, renderer, { radius }) {
     const pos = new Float32Array((n + 1) * (n + 1) * 3);
     const uv = new Float32Array((n + 1) * (n + 1) * 2);
     const ox = GX + i * TILE; const oz = GZ + j * TILE;
-    const m = wet ? new Int8Array((n + 1) * (n + 1)) : null;
-    if (wet) for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) m[b * (n + 1) + a] = W.at(ox + a * step, oz + b * step) === 1 ? 1 : 0;
+    // water mask at the vertices, with a one-vertex margin so neighbouring tiles agree on their shared edge
+    const M1 = n + 3; const m = wet ? new Int8Array(M1 * M1) : null;
+    if (wet) for (let b = -1; b <= n + 1; b++) for (let a = -1; a <= n + 1; a++) m[(b + 1) * M1 + a + 1] = W.at(ox + a * step, oz + b * step) === 1 ? 1 : 0;
     for (let b = 0; b <= n; b++) {
       for (let a = 0; a <= n; a++) {
         const k = b * (n + 1) + a;
         let x = ox + a * step; let z = oz + b * step;
         const y = terrainAt(terrain, x, z);
         if (wet) {
-          const me = m[k]; let edge = false;
-          if (a > 0 && m[k - 1] !== me) edge = true; else if (a < n && m[k + 1] !== me) edge = true;
-          else if (b > 0 && m[k - n - 1] !== me) edge = true; else if (b < n && m[k + n + 1] !== me) edge = true;
-          if (edge && a > 0 && b > 0 && a < n && b < n) { const e = W.nearestEdge(x, z, step * 1.2); if (e) { x = e.x; z = e.z; } }
+          const me = m[(b + 1) * M1 + a + 1]; let edge = false; // next to the other kind (diagonals too: the cells are split on one)
+          for (let db = 0; db <= 2; db++) for (let da = 0; da <= 2; da++) if (m[(b + db) * M1 + a + da] !== me) edge = true;
+          if (edge) {
+            // onto the edge, then into the quay wall's body (0.3 m out to 1.1 m in): water vertices 0.2 m and
+            // land ones 0.9 m inland, so the step from the water up to the quay is hidden inside the wall
+            const e = W.nearestEdge(x, z, step * 1.5);
+            if (e && e.d > 1e-3) {
+              const ux = (e.x - x) / e.d; const uz = (e.z - z) / e.d; // towards the edge
+              if (me === 1) { x = e.x + ux * 0.2; z = e.z + uz * 0.2; } else { const q = Math.min(0.9, e.d); x = e.x - ux * q; z = e.z - uz * q; }
+            }
+          }
         }
         pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
         uv[k * 2] = (x - ox) / TILE; uv[k * 2 + 1] = (z - oz) / TILE;

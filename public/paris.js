@@ -125,7 +125,17 @@ export function terrainAt(t, x, z) {
     const wt = ((c & 1) ? u : 1 - u) * ((c >> 1) ? v : 1 - v);
     sum += wt; acc += wt * h; hi = Math.max(hi, h);
   }
-  if (m === 1) return wl < Infinity ? wl : gridAt(t, x, z);
+  if (m === 1) {
+    if (wl < Infinity) return wl;
+    // water narrower than the grid: take the level of the nearest wet corners round about
+    for (let r = 1; r <= 3 && wl === Infinity; r++) {
+      for (let cj = j - r; cj <= j + 1 + r; cj++) for (let ci = i - r; ci <= i + 1 + r; ci++) {
+        if (ci < 0 || cj < 0 || ci >= t.nx || cj >= t.nz) continue;
+        if (w.at(t.x0 + ci * t.ts, t.z0 + cj * t.ts) === 1) wl = Math.min(wl, t.h[cj * t.nx + ci] / 10);
+      }
+    }
+    return wl < Infinity ? wl : gridAt(t, x, z);
+  }
   if (sum > 1e-6) return acc / sum;
   return hi > -Infinity ? hi : gridAt(t, x, z);
 }
