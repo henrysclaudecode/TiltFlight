@@ -13,6 +13,7 @@ import {
   PLANES, PLANE_ORDER, MAX_PLANE_RADIUS, bounce, RACE_LIMIT,
 } from './race.js';
 import { makeRunway, STRIP_FROM, STRIP_TO, STRIP_HALF } from './runway.js';
+import { createFreeBots, stepFreeBots, botVisible, PERSONALITIES } from './freebots.js';
 
 // ---------------------------------------------------------------------------
 // Tuning (from the PRD; adjust after playtesting)
@@ -35,6 +36,7 @@ const GHOST_SETTING_KEY = 'tiltflight.ghost-on.v1';
 const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 const PLANE_KEY = 'tiltflight.plane.v1';
+const BOTS_KEY = 'tiltflight.bots.v1'; // Free Flight bots on/off
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
 const COURSE_VER = { seine: 3, marais: 1, canopy: 1, tower: 2 };
 
@@ -697,15 +699,25 @@ scene.add(landMarker);
 })();
 
 // Stealth stunts (Free Flight only, from a swipe on the phone): the game flies them.
-// Loop: a full circle pitching up, about 2 s. Barrel roll: a full roll flying straight, about 1 s.
-const TRICK_TIME = { loop: 2.0, roll: 1.0 };
+// Loop: a tight circle pitching up, always LOOP_RADIUS whatever the speed (so it's quicker when fast),
+// watched from a fixed point just behind and beside where it starts (no further back than the chase camera).
+// Dodge roll: a full roll towards the swipe's side that slides the plane DODGE_SIDE m sideways in DODGE_TIME,
+// keeping its heading and speed (to get out of the way of something it can't turn round); DODGE_COOL s before the next.
+const LOOP_RADIUS = 12;
+const DODGE_SIDE = 18;
+const DODGE_TIME = 0.8;
+const DODGE_COOL = 1;
 function startTrick(kind, dir = 1) {
   if (state !== 'flight' || gameMode !== 'free' || !flight.plane.tricks || flight.trick || flight.ground) return;
-  const back = forwardVector(flight.yaw, 0, new THREE.Vector3());
+  if (kind === 'roll' && flight.time < (flight.dodgeReady || 0)) return;
+  const fwd = forwardVector(flight.yaw, 0, new THREE.Vector3());
+  const side = new THREE.Vector3(-fwd.z, 0, fwd.x); // to the right
+  const speed = Math.max(flight.speed, 20);
   flight.trick = {
-    kind, dir, t: 0, dur: TRICK_TIME[kind], pitch0: flight.pitch, roll0: flight.roll, speed: flight.speed,
-    // The loop is watched from a fixed point behind and beside where it starts.
-    cam: kind === 'loop' ? flight.pos.clone().addScaledVector(back, -46).add(new THREE.Vector3(back.z, 0, -back.x).multiplyScalar(-18)).setY(flight.pos.y + 14) : null,
+    kind, dir, t: 0, dur: kind === 'loop' ? (2 * Math.PI * LOOP_RADIUS) / speed : DODGE_TIME,
+    pitch0: flight.pitch, roll0: flight.roll, speed: flight.speed, side, slid: 0,
+    // the loop's watch point: the chase camera's distance behind, a little to the side, level with the loop's middle
+    cam: kind === 'loop' ? flight.pos.clone().addScaledVector(fwd, -24).addScaledVector(side, -8).setY(flight.pos.y + LOOP_RADIUS) : null,
   };
   audio.ui('select');
 }
@@ -715,17 +727,25 @@ function stepTrick(dt, ceiling) {
   const u = k.t / k.dur;
   const e = u - Math.sin(2 * Math.PI * u) / (2 * Math.PI); // eases in and out
   if (k.kind === 'loop') {
-    flight.pitch = k.pitch0 + 2 * Math.PI * e;
+    flight.pitch = k.pitch0 + 2 * Math.PI * u; // steady: a round loop of LOOP_RADIUS
     flight.roll = k.roll0 * Math.max(0, 1 - u * 5); // wings level first
   } else {
     flight.roll = k.roll0 + 2 * Math.PI * e * k.dir;
   }
-  forwardVector(flight.yaw, flight.pitch, flight.vel).multiplyScalar(k.speed);
+  forwardVector(flight.yaw, k.kind === 'loop' ? flight.pitch : k.pitch0, flight.vel).multiplyScalar(k.speed);
   flight.pos.addScaledVector(flight.vel, dt);
+  if (k.kind === 'roll') { // slide sideways, eased
+    const want = DODGE_SIDE * e * k.dir;
+    flight.pos.addScaledVector(k.side, want - k.slid);
+    k.slid = want;
+  }
   flight.pos.y = Math.min(flight.pos.y, ceiling);
   flight.speed = k.speed;
   flight.boosting = false;
-  if (k.t >= k.dur) { flight.pitch = k.pitch0; flight.roll = k.roll0; flight.trick = null; }
+  if (k.t >= k.dur) {
+    flight.pitch = k.pitch0; flight.roll = k.roll0; flight.trick = null;
+    if (k.kind === 'roll') flight.dodgeReady = flight.time + DODGE_COOL;
+  }
 }
 
 function syncPlane() {
@@ -1095,6 +1115,7 @@ function medal(place) {
 
 function renderMenu() {
   $('menu-sensitivity').textContent = SENSITIVITY[sensitivity].label;
+  $('menu-bots').textContent = botsOn ? 'On' : 'Off';
   $('menu-plane').textContent = planeName(planeId);
   $('menu-plane-tag').textContent = PLANES[planeId].tag;
   highlight('menu-options', menuIndex);
@@ -1191,7 +1212,8 @@ function renderOver() {
   $('over-time').classList.toggle('void', !lastRun.finished);
   $('over-best').textContent = 'New best!';
   $('over-best').classList.toggle('hidden', !lastRun.best);
-  $('over-rewinds').textContent = trial && lastRun.finished ? `Rewinds: ${lastRun.rewinds}` : '';
+  $('over-rewinds').textContent = trial && lastRun.finished ? `Rewinds: ${lastRun.rewinds}`
+    : (lastRun.takedowns != null ? `Takedowns: ${lastRun.takedowns}` : '');
   const board = $('over-board');
   board.innerHTML = '';
   board.classList.remove('race');
@@ -1253,6 +1275,61 @@ function highlight(listId, index) {
   [...$(listId).children].forEach((li, i) => li.classList.toggle('selected', i === index));
 }
 
+// ---------------------------------------------------------------------------
+// Free Flight bots (freebots.js): ~50 planes round Paris, main menu "Bots: On/Off"
+// ---------------------------------------------------------------------------
+let botsOn = (() => { try { return localStorage.getItem(BOTS_KEY) === 'on'; } catch (_) { return false; } })();
+function toggleBots() {
+  botsOn = !botsOn;
+  try { localStorage.setItem(BOTS_KEY, botsOn ? 'on' : 'off'); } catch (_) { /* storage blocked */ }
+  renderMenu();
+}
+let freeBots = null;
+const botHolders = []; // one model holder per bot, made the first time it comes near
+function hideBots() { botHolders.forEach((g) => { if (g) g.visible = false; }); }
+function youForBots() {
+  return {
+    pos: flight.pos, vel: flight.vel, yaw: flight.yaw, pitch: flight.pitch, speed: flight.speed, plane: flight.plane,
+    boosting: flight.boosting, top: flight.boosting || input.throttle >= 0.98, ground: flight.ground,
+    alive: state === 'flight' && plane.visible, landGuide, landed: flight.landed,
+  };
+}
+function runFreeBots(dt) {
+  stepFreeBots(freeBots, dt, youForBots());
+  for (const e of freeBots.events) {
+    const near = (q) => camera.position.distanceTo(tmp.set(q.x, q.y, q.z)) < 1200;
+    if (e.type === 'crash' && near(e.pos)) {
+      explode(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), new THREE.Vector3(e.vel.x, e.vel.y, e.vel.z), [e.bot.body, e.bot.wing, 0x1d2330], false);
+      if (camera.position.distanceTo(tmp.set(e.pos.x, e.pos.y, e.pos.z)) < 400) audio.thud();
+    } else if (e.type === 'youCrash' && state === 'flight') {
+      flight.notice = null;
+      crash();
+    } else if (e.type === 'youBump' && state === 'flight') {
+      flight.push.x += e.push.x; flight.push.y += e.push.y; flight.push.z += e.push.z;
+      flight.speed *= 0.85;
+      audio.thud();
+    }
+  }
+  freeBots.events.length = 0;
+}
+function syncFreeBots(dt) {
+  if (!freeBots) return;
+  for (const b of freeBots.bots) {
+    const p = b.p;
+    const show = botVisible(b) && camera.position.distanceTo(tmp.set(p.pos.x, p.pos.y, p.pos.z)) < freeBots.near;
+    let g = botHolders[b.id];
+    if (!show) { if (g) g.visible = false; continue; }
+    if (!g) { g = botHolders[b.id] = planeHolder(); }
+    setModel(g, `${b.planeId}-${b.id}`, () => buildModel(b.planeId, b.body, b.wing));
+    g.visible = true;
+    g.position.set(p.pos.x, p.pos.y, p.pos.z);
+    g.rotation.set(p.pitch, p.yaw, -p.roll);
+    if (g.userData.prop && state !== 'paused') g.userData.prop.rotation.z += dt * (p.boosting ? 60 : 38);
+    const onGround = b.mode === 'rollout' || b.mode === 'parked' || b.mode === 'takeoff' || b.mode === 'final';
+    if (g.userData.gear && b.planeId !== 'classic') g.userData.gear.visible = onGround || b.mode === 'climb';
+  }
+}
+
 function startCentering(resume) {
   resumeAfterCenter = resume;
   if (!resume) {
@@ -1275,6 +1352,7 @@ function startCentering(resume) {
       flight.ground = 'roll';
       flight.speed = 0;
       landGuide = false;
+      if (botsOn) freeBots = createFreeBots({ hits, ceiling: PARIS_CEILING, runway, meta: PARIS, terrainAt: parisWorld.terrainAt, seed: (Math.random() * 1e9) | 0 });
     }
     showRings();
     parisWorld.preload(new THREE.Vector3(flight.pos.x, 0, flight.pos.z)); // stream the start area in first
@@ -1302,6 +1380,8 @@ function startRace(c) {
 
 function endRace() {
   race = null;
+  freeBots = null;
+  hideBots();
   parisWorld.resetTrees(); // trees Fatso knocked down stand again
   rivalPlanes.forEach((g) => { g.visible = false; });
   setSeeThrough(plane, false);
@@ -1362,7 +1442,7 @@ function endRun(crashed) {
   } else {
     // Free Flight: the time only counts if you landed on the Champ de Mars.
     const landed = flight.landed;
-    lastRun = { time: flight.time, crashed, finished: landed, landed, landFail: flight.landFail, rewinds: 0,
+    lastRun = { time: flight.time, crashed, finished: landed, landed, landFail: flight.landFail, rewinds: 0, takedowns: freeBots ? freeBots.takedowns : null,
       best: landed && saveTo(RECORDS_KEY, flight.time, true, { top: Math.round((flight.topCruise || CRUISE_SPEED) * 3.6), plane: planeId }) };
     if (lastRun.best) audio.newRecord();
   }
@@ -1432,6 +1512,7 @@ function onButton(name) {
         changePlane(name === 'left' ? -1 : 1);
         return;
       }
+      if (current === 'bots' && (name === 'left' || name === 'right' || name === 'ok')) { toggleBots(); return; }
       if (name === 'ok') {
         if (current === 'free') startFree();
         if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
@@ -1609,7 +1690,13 @@ function updateHud() {
       ? `Land on the strip · Slowest ${ok(slow)} · Boost off ${ok(!flight.boosting)} · Wings level ${ok(Math.abs(flight.roll) < TOUCH_BANK)}`
       : `Landing strip ${(dist * 0.000621371).toFixed(1)} mi · fly to the orange marker`;
     pointArrow(T);
+  } else if (freeBots && freeBots.threat && state === 'flight') { // a hunter or bully is after you
+    const b = freeBots.threat;
+    hud.notice.classList.remove('hidden', 'info');
+    hud.notice.textContent = `${PERSONALITIES[b.kind].label} on your tail!`;
+    pointArrow(b.p.pos);
   } else if (!onCourse()) hud.arrow.classList.add('hidden');
+  hud.arrow.classList.toggle('threat', !guiding && !!(freeBots && freeBots.threat));
   if (onCourse() && course) {
     const total = course.rings.length;
     hud.rings.textContent = `${Math.min(ringIndex + 1, total)} / ${total}`;
@@ -1782,12 +1869,22 @@ $('gate-btn').addEventListener('click', () => {
   document.body.classList.remove('gated');
 });
 
+// The three nearest bots get an engine sound (the same three voices the race rivals use).
+function nearBotEngines() {
+  if (!freeBots) return [];
+  const near = freeBots.bots.filter((b) => botVisible(b) && botHolders[b.id] && botHolders[b.id].visible)
+    .map((b) => ({ b, d: camera.position.distanceTo(tmp.set(b.p.pos.x, b.p.pos.y, b.p.pos.z)) }))
+    .sort((a, b) => a.d - b.d).slice(0, 3);
+  return [0, 1, 2].map((i) => (near[i] ? { pos: near[i].b.p.pos, speed: near[i].b.p.speed, on: true } : { pos: camera.position, speed: 0, on: false }));
+}
+
 const clock = new THREE.Clock();
 const camDir = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame); // scheduled first, so an error below can never freeze the game
   const dt = Math.min(clock.getDelta(), 0.05);
 
+  if (freeBots && ['flight', 'crashing', 'countdown', 'center'].includes(state)) runFreeBots(dt);
   if (state === 'flight') {
     stepFlight(dt);
     syncPlane();
@@ -1825,6 +1922,7 @@ function frame() {
 
   // The next ring gently pulses.
   if (race) syncRivals();
+  syncFreeBots(dt);
   if (onCourse() && course && course.rings[ringIndex]) {
     const m = ringGroups.get(course.id).meshes[ringIndex];
     m.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.06);
@@ -1844,7 +1942,7 @@ function frame() {
     flying: flyingNow, speed: state === 'flight' ? flight.speed : (gameMode === 'free' ? freeCruise() : flight.plane.cruise), cruise: flight.plane.cruise, plane: flight.plane.id,
     boosting: state === 'flight' && flight.boosting, agl: flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z),
     listener: camera.position, forward: camDir,
-    rivals: race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : [],
+    rivals: race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : nearBotEngines(),
   }, dt); } catch (e) { if (!frame.audioError) { frame.audioError = true; console.error('sound update failed', e); } } // sound never stops the game
   parisWorld.update(camera.position);
   updateSun();
@@ -1856,6 +1954,7 @@ requestAnimationFrame(frame);
 // Small hook for automated checks.
 window.__tiltFlight = {
   get state() { return state; },
+  get camera() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z }; },
   get flight() { return { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z, yaw: flight.yaw, pitch: flight.pitch, roll: flight.roll, speed: flight.speed, boost: flight.boost, time: flight.time }; },
   get ceiling() { return PARIS_CEILING; },
   get world() { return 'paris'; },
@@ -1864,6 +1963,12 @@ window.__tiltFlight = {
   view(x, y, z, lx, ly, lz) { camHold = x == null ? null : [new THREE.Vector3(x, y, z), new THREE.Vector3(lx, ly, lz)]; },
   preload(x, z) { return parisWorld.preload(new THREE.Vector3(x, 0, z)); },
   get sensitivity() { return sensitivity; },
+  // Free Flight bots: a summary, and a way to put one somewhere (tests)
+  get bots() { return freeBots && { on: botsOn, takedowns: freeBots.takedowns, threat: freeBots.threat && freeBots.threat.kind, shown: botHolders.filter((g) => g && g.visible).length,
+    modes: freeBots.bots.reduce((m, b) => { m[b.mode] = (m[b.mode] || 0) + 1; return m; }, {}) }; },
+  setBots(on) { if (on !== botsOn) toggleBots(); },
+  get botsRaw() { return freeBots && freeBots.bots; },
+  placeBot(i, x, y, z, yaw, mode = 'fly') { const b = freeBots.bots[i]; Object.assign(b.p.pos, { x, y, z }); b.p.yaw = yaw; b.p.pitch = 0; b.p.roll = 0; b.mode = mode; return b.kind; },
   get plane() { return { id: planeId, trick: flight.trick && flight.trick.kind, ground: flight.ground, landed: flight.landed, landFail: flight.landFail, guide: landGuide }; },
   get runway() { return { spawn: runway.spawn, at: (s, d) => runway.at(s, d), from: STRIP_FROM, to: STRIP_TO }; },
   stripPoint(s, d = 0) { return runway.at(s, d); },

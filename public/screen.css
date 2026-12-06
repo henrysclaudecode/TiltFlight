@@ -332,6 +332,8 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
 }
 
+.ring-arrow.threat { border-left-color: #e5484d; } /* a hunter or bully after you */
+
 .best { display: flex; gap: clamp(12px, 1.5vw, 22px); }
 .best-grid { display: grid; grid-template-columns: repeat(4, auto); gap: 0.4vh clamp(14px, 1.8vw, 28px); }
 .best-item .best-value { font-size: clamp(20px, 2vw, 32px); }

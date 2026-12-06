@@ -5,11 +5,13 @@ phone to fly one of three planes (pick one on the main menu with ◀ ▶):
 
 - **Classic:** the orange-and-blue plane. Balanced.
 - **Stealth:** a charcoal flying wing. 20% faster, turns 5% sharper, boost +85% for 8 s (10 s to refill).
-  In Free Flight only, the tilt circle on the phone becomes a swipe pad: swipe up for a loop, left or right
-  for a barrel roll (the game flies the trick).
-- **Fatso:** a camo barrel plane with a ducted propeller. 25% slower and slow to speed up (about 3 s),
-  boost +55% for 6 s (6 s to refill), but it can't crash: it bounces off walls and the ground, stops dead
-  and builds its speed up again. It smashes straight through trees (they stand again after the run).
+  In Free Flight only, the tilt circle on the phone becomes a swipe pad: swipe up for a tight loop (the camera
+  watches it from just behind), left or right for a dodge roll that slides you about 18 m to that side in 0.8 s
+  without changing heading or speed (once a second), to get out of the way of something you can't turn round.
+- **Fatso:** a camo barrel plane with a ducted propeller. Classic speed, boost +55% for 6 s (6 s to refill),
+  and it can't crash: a glancing hit on a wall bounces it off like a ball (10% slower), a head-on hit shoves it
+  back and stops it dead (about 3 s to get going again), and the ground or a roof bounces it up.
+  It smashes straight through trees (they stand again after the run).
   In races it shoves rivals hard, barely moves when bumped, and ramming a rival steals a quarter of its speed.
 
 Three modes:
@@ -21,12 +23,22 @@ Three modes:
   The Eiffel Tower (fly under its arches), Arc de Triomphe (fly through), Notre-Dame, Sacre-Coeur,
   the Louvre pyramid and the Tour Montparnasse are hand-made.
   Stone quays and moored boats line the Seine; the sky has clouds, with the hills round Paris and La Défense on the horizon.
-- **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of three
+  **Bots** (main menu, On/Off): about 50 other planes fly round Paris going places like people do (sights,
+  boulevards, the river), and some land on the strip and take off again. Sightseers, Speedsters, Show-offs
+  (loops and rolls), Bullies (Fatso, they chase and ram) and Hunters (fast and high, they try to hit you; a red
+  "Hunter on your tail!" and an arrow warn you). Others only go for you if you're close in front of them, and
+  nobody attacks within 800 m of the strip. Fly head-on into a bot and it crashes (you're bumped); otherwise
+  whoever's nose hits the other survives and the one hit crashes. A Fatso only crashes if the plane hitting it
+  is boosting or flat out. Your takedowns are shown when the flight ends. Crashed bots take off again from the
+  strip; they stay off it while you're on the ground or using LAND.
+- **Time Trial:** fly through 24 yellow rings and a gold finish gate on one of four
   Paris courses, against a see-through ghost of your best run:
   Marais Needle (Easy, the 7 m wide Rue Vieille du Temple, a hop over the roofs, then the Rue Oberkampf),
-  Seine Islands (Medium, a loop round the Ile Saint-Louis with a ring under the arch of the Pont Marie) and Montparnasse Spiral (Hard:
+  Seine Islands (Medium, a loop round the Ile Saint-Louis with a ring under the arch of the Pont Marie),
+  Canopy Run (Medium: from the Trocadéro over the Pont d'Iéna, under the Eiffel Tower, low between the trees of the
+  Champ de Mars, then the Avenue de Tourville to the Invalides) and Montparnasse Spiral (Hard:
   narrow Rue Delambre, two tight climbing laps round the Tour Montparnasse, a dive down into the narrow
-  Rue du Montparnasse, then side streets: Huysmans, Duguay-Trouin, a roof hop and the Rue d'Assas). Easy and Hard run from A to B.
+  Rue du Montparnasse, then side streets: Huysmans, Duguay-Trouin, a roof hop and the Rue d'Assas). All but the Seine Islands run from A to B.
 - **Race:** the same courses against 3 computer rivals (red, green, purple) at
   Rookie, Pro or Ace skill. Planes bump each other. Races end after 10 minutes (anyone not finished is DNF).
 - Speed is shown in mph and altitude in feet above the ground under you (real-world units: the city is built at 2.25x).
@@ -97,7 +109,7 @@ Trial course list.
 
 **Race:** pick a course and the rival skill (Rookie / Pro / Ace) on the Race
 course list. You start in a random spot of a 2×2 grid. Rivals fly the Classic,
-except on the Marais Needle where some fly the Stealth (it's faster for them there), each in its own style, and bump when it pays off (Pros and Aces love
+except on the Marais Needle where some fly the Stealth and on the Canopy Run where some fly Fatso (they're faster there), each in its own style, and bump when it pays off (Pros and Aces love
 knocking you into a wall). A bump never crashes anyone by itself: the faster
 plane gives the bigger shove and loses only a little speed. Crash or rewind and
 you go back to your last ring with a 3-2-1 while the others fly on, then you're
@@ -142,7 +154,10 @@ server.js              Web server + Socket.IO relay (HTTP for the screen, HTTPS 
 public/screen.html     Big-screen game page
 public/screen.js       Game: plane, flight model, rings, screens, HUD, records (Three.js)
 public/world.js        Course paths and rings from corner points (no Three.js)
-public/paris-courses.js The three Paris courses (corner points in longitude/latitude + height)
+public/paris-courses.js The four Paris courses (corner points in longitude/latitude + height)
+public/freebots.js     Free Flight bots: personalities, flying, attacks, crashes, strip takeoffs/landings (no Three.js)
+tools/sim-freebots.mjs Free Flight bots without the screen: `node tools/sim-freebots.mjs [minutes] [--still]`
+tools/plan-route.mjs   Plans a course line between trees and buildings (the Canopy Run)
 public/race.js         Shared flight physics, race rivals and bumps (no Three.js)
 tools/sim-race.mjs     Simulates rival-only races on every course and skill: `node tools/sim-race.mjs`
 tools/course-check.mjs Checks the courses against the city: `node tools/course-check.mjs [id] [--fit] [--svg map.svg]`

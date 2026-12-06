@@ -41,19 +41,28 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Graphics are always full (no Low option): sun shadows following the camera (screen.js updateSun), close-up detail, detailed near trees.
 - Planes: race.js PLANES (classic, stealth, fatso: cruise, boost, boostTime, refill, turn, radius, accel, mass, tricks, invincible), shared by the player and the rivals.
   The hit test takes a per-call radius (grid built with MAX_PLANE_RADIUS). Fatso bounces (race.js bounce) instead of crashing.
-  Rival planes per course and skill: race.js RIVAL_PLANES, chosen from `node tools/sim-race.mjs 3 --compare` (currently Stealth on the Marais only).
-  `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (Fatso's 4.5 m brushes the narrowest Marais legs; it bounces, so it stays flyable).
-  Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right);
+  Rival planes per course and skill: race.js RIVAL_PLANES, chosen from `node tools/sim-race.mjs 3 --compare` (Stealth on the Marais, Fatso on the Canopy Run).
+  `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (it bounces, so tight spots stay flyable; trees don't count for it).
+  Fatso: Classic cruise, boost +55%; race.js bounce(): ground/roof = up and on (-10%), glancing wall (< 45 deg, normal from probes
+  round the hit point) = mirrored (-10%), head-on = shoved back, heading kept, speed 0, then P.startAccel (~3 s) until near cruise (p.fromStop).
+  Models in screen.js (buildPlane / buildStealth / buildFatso). Stealth tricks (screen.js startTrick) are Free Flight only, from the phone's swipe pad (btn trick-loop / trick-left / trick-right):
+  loop of LOOP_RADIUS 12 m at any speed, camera watching from the chase distance (never pulls back); dodge roll = DODGE_SIDE 18 m sideways in 0.8 s, 1 s cooldown (flight time);
   the screen sends 'plane' {cruise mph, top, tricks} to the phone. Records store `plane`; ghosts are per plane (Classic keeps the old ghost key).
 - Takeoff / landing (Free Flight only): public/runway.js (the Champ de Mars strip on the tower <-> Ecole Militaire axis, STRIP_FROM..STRIP_TO game m).
   screen.js stepGround (roll: boost accelerates, lift off at 0.85x cruise with the phone tilted back; landed: brake to a stop) and touchdown()
   (on the strip, slider at the bottom, no boost, sink < 7 m/s, bank < 15 deg). Free Flight times save only after a landing. LAND (phone btn 'land')
   toggles directions (arrow, orange marker, checklist). The worker keeps street furniture off the strip.
-- Trees left out: public/tree-clear.js, made by `node tools/clear-trees.mjs` (Seine ring corridor + the strip); forEachTree skips them everywhere.
+- Trees hit where they're drawn: paris.js treeSolid/treeDist (crown ellipsoid + trunk), hit when closer than radius * 0.6.
+- Trees left out: public/tree-clear.js, made by `node tools/clear-trees.mjs` (Seine ring corridor, the courses' flight lines except the Canopy Run, the strip); forEachTree skips them everywhere.
+- Canopy Run (canopy): its dense points come from `tools/plan-route.mjs` (heading-aware A* threading the trees; command in its header, room 13 so rivals don't clip trees). Re-plan rather than hand-edit.
+- Free Flight bots: public/freebots.js (no Three.js; screen.js runFreeBots/syncFreeBots draws them, models made lazily within 1.5 km). Main menu row Bots
+  (localStorage tiltflight.bots.v1). 50 bots, personalities in PERSONALITIES; collisions and attacks only within 1.5 km of you (fb.near).
+  Strip use: one at a time (queue, parked bots first, landings before takeoffs), never while you're on the ground or LAND is on.
+  Check with `node tools/sim-freebots.mjs 5` (crashes into the city, landings, takeoffs, attacks; and `--still` = you on the strip: no strip use).
   Fatso smashes trees (hit test opts { smash: true }, hits.onSmash, paris-scene knockTree/resetTrees; reset in screen.js endRace and createRace).
 - Races end at race.js RACE_LIMIT (600 s): race.timeUp, unfinished = DNF.
 - Scores were wiped once for the planes/landing update (localStorage tiltflight.reset.v7; free-flight records key v7).
-- Records screen (screen.js renderRecords): Course (Free Flight + 3 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
+- Records screen (screen.js renderRecords): Course (Free Flight + 4 courses) -> Mode (Time Trial/Race) -> Difficulty (races); top 3, dashes when empty.
   Race top lists: localStorage tiltflight.racelist.<course>.<skill>.v1.
 - Building flag (city.bin byte 9): 0 plain, 1 Haussmann windows, 2 modern glass bands (stations, shops). Trees inside a footprint stand on its roof (small: roof-garden planters, capped at 7 m real; OSM tree heights > 35 m are terrace heights and ignored).
 - The Jardin Atlantique (OSM 400154236, building=roof) is a slab 17 m up on pillars over the Montparnasse tracks (bake.py SLAB_IDS); the Tribunal de Paris is glass (GLASS_IDS).
