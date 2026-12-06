@@ -36,7 +36,7 @@ const GHOST_SAMPLE = 0.1;         // s between recorded ghost frames
 const RIVAL_SKILL_KEY = 'tiltflight.rival-skill.v1';
 const PLANE_KEY = 'tiltflight.plane.v1';
 // Saved-data version per course: Alley Run and Tower Gates changed in v4.
-const COURSE_VER = { seine: 3, marais: 1, tower: 2 };
+const COURSE_VER = { seine: 3, marais: 1, canopy: 1, tower: 2 };
 
 // Planes, takeoff and landing: every score starts again (once).
 try {
@@ -451,7 +451,7 @@ const flight = {
 
 const input = { roll: 0, pitch: 0, boost: false, throttle: 0 };
 // Free Flight throttle (phone slider): from the plane's cruise to 1.9x it (Classic 50-95 m/s);
-// boost stays the plane's boost ratio above it (Classic 70%, Stealth 85%, Fatso 40%).
+// boost stays the plane's boost ratio above it (Classic 70%, Stealth 85%, Fatso 55%).
 const THROTTLE_TOP = 1.9;
 const freeCruise = (P = flight.plane) => P.cruise * (1 + (THROTTLE_TOP - 1) * input.throttle);
 
@@ -552,12 +552,12 @@ function stepFlight(dt) {
   // Free Flight: touching the Champ de Mars strip slow, boost off, gently and wings level is a landing.
   if (free && touchdown()) return;
 
-  // Crash checks. Fatso can't crash: it bounces off and has to build its speed up again; it smashes through trees.
+  // Crash checks. Fatso can't crash: it bounces off (race.js bounce) and smashes through trees.
   if (hits(flight.pos, P.radius, P.smash ? SMASH : null)) {
     if (P.invincible) {
       flight.trick = null;
       bounce(flight, prevPos, hits);
-      if (flight.speed === 0 && performance.now() - (stepFlight.lastThud || 0) > 350) { stepFlight.lastThud = performance.now(); audio.thud(); }
+      if (performance.now() - (stepFlight.lastThud || 0) > 350) { stepFlight.lastThud = performance.now(); audio.thud(); }
     } else crash();
   }
 }
@@ -565,7 +565,7 @@ function stepFlight(dt) {
 // ---------------------------------------------------------------------------
 // Takeoff and landing (Free Flight, the Champ de Mars strip: runway.js)
 // ---------------------------------------------------------------------------
-const ROLL_ACCEL = 9;          // m/s^2 on the ground with boost held (Classic; Fatso is slower)
+const ROLL_ACCEL = 9;          // m/s^2 on the ground with boost held (Classic; Fatso is slower: its startAccel)
 const ROLL_DRAG = 4;           // m/s^2 slowing down without boost
 const BRAKE = 12;              // m/s^2 after touchdown
 const LIFT_OFF = 0.85;         // of cruise: below this the plane can't leave the ground
@@ -589,7 +589,7 @@ function stepGround(dt, pitchTarget) {
   if (flight.ground === 'roll') {
     // Boost rolls you down the strip (the meter doesn't drain on the ground); let go and you slow down.
     flight.boosting = input.boost;
-    if (input.boost) flight.speed = Math.min(P.boost, flight.speed + ROLL_ACCEL * (P.accel / 1.2) * dt);
+    if (input.boost) flight.speed = Math.min(P.boost, flight.speed + ROLL_ACCEL * ((P.startAccel || P.accel) / 1.2) * dt);
     else flight.speed = Math.max(0, flight.speed - ROLL_DRAG * dt);
     const ready = flight.speed >= liftSpeed();
     flight.notice = ready ? { text: 'Tilt back to lift off', info: true } : { text: 'Hold BOOST to take off', info: true };

@@ -27,10 +27,10 @@ export const PLANES = {
   // a flying wing: 20% faster, boost 85% above cruise, turns 5% sharper (but still wider at its speed), loops and rolls in Free Flight
   stealth: { id: 'stealth', name: 'Stealth', tag: 'Fast · tricks in Free Flight', cruise: 60, boost: 111, boostTime: 8, refill: 10,
     turn: MAX_TURN_RATE * 1.05, radius: 3.6, accel: 1.2, boostAccel: 2.5, mass: 1, tricks: true },
-  // the barrel: 25% slower, boost 40% above cruise, 3 s to reach full speed; it can't crash: walls bounce it back and stop it
-  // Fatso: can't crash (bounces), smashes through trees, steals speed when it rams a rival.
-  fatso: { id: 'fatso', name: 'Fatso', tag: 'Slow · can\'t crash · smashes trees', cruise: CRUISE_SPEED * 0.75, boost: CRUISE_SPEED * 0.75 * 1.55, boostTime: 6, refill: 6,
-    turn: MAX_TURN_RATE, radius: 4, accel: 1.0, boostAccel: 1.0, mass: 5, invincible: true, smash: true },
+  // the barrel: Classic speed, boost 55% above cruise; it can't crash (race.js bounce), smashes through trees and
+  // steals speed when it rams a rival. From a standstill (a head-on bounce) it takes ~3 s to get going (startAccel).
+  fatso: { id: 'fatso', name: 'Fatso', tag: 'Can\'t crash · smashes trees · rams', cruise: CRUISE_SPEED, boost: CRUISE_SPEED * 1.55, boostTime: 6, refill: 6,
+    turn: MAX_TURN_RATE, radius: 4, accel: 1.2, boostAccel: 2.5, startAccel: 1.0, mass: 5, invincible: true, smash: true },
 };
 export const PLANE_ORDER = ['classic', 'stealth', 'fatso'];
 export const MAX_PLANE_RADIUS = Math.max(...PLANE_ORDER.map((k) => PLANES[k].radius));
@@ -83,7 +83,10 @@ export function stepPlane(p, c, dt, ceiling) {
     if (p.boostLocked && p.boost >= BOOST_UNLOCK) p.boostLocked = false;
   }
   const targetSpeed = wantsBoost ? (c.boostSpeed || P.boost) : (c.cruise || P.cruise);
-  p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-(wantsBoost ? P.boostAccel : P.accel) * dt));
+  // after a dead stop a heavy plane gets going slowly (startAccel) until it's nearly back to speed
+  if (p.fromStop && (!P.startAccel || p.speed >= P.cruise * 0.9)) p.fromStop = false;
+  const rate = p.fromStop ? P.startAccel : (wantsBoost ? P.boostAccel : P.accel);
+  p.speed += (targetSpeed - p.speed) * (1 - Math.exp(-rate * dt));
 
   // Move: forward at speed, plus whatever shove a bump gave.
   const cp = Math.cos(p.pitch);
@@ -561,27 +564,60 @@ function resolveBumps(race) {
   }
 }
 
-// An unbreakable plane hitting something: back to where it was, shoved away from
-// what it hit, and stopped dead (it takes a few seconds to get going again).
+// An unbreakable plane (Fatso) hitting something. Back to where it was, then:
+//  - the ground or a roof: bounces up and keeps going (10% slower);
+//  - a wall at a glancing angle (< 45 deg): mirrored off it like a ball, 10% slower;
+//  - a wall head-on: shoved back the way it came, heading unchanged, stopped dead
+//    (then it builds speed up again from nothing, slowly: P.startAccel).
+// Returns 'ground', 'glance' or 'stop'.
 const SMASH = { smash: true };
+const GLANCE = Math.sin(45 * DEG);
 export function bounce(p, prev, hits) {
-  const vx = p.vel.x; const vy = p.vel.y; const vz = p.vel.z; const v = Math.hypot(vx, vy, vz) || 1;
-  p.pos.x = prev.x; p.pos.y = prev.y; p.pos.z = prev.z;
   const R = planeOf(p).radius;
+  const at = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
+  p.pos.x = prev.x; p.pos.y = prev.y; p.pos.z = prev.z;
   for (let k = 0; k < 20 && hits(p.pos, R); k++) p.pos.y += 1.5; // already stuck (e.g. on the ground): climb out
-  // which way is free: try backing off along the way it came, then up
-  const away = Math.min(14, 4 + v * 0.25);
-  p.push.x = -vx / v * away; p.push.y = -vy / v * away; p.push.z = -vz / v * away;
-  if (hits({ x: p.pos.x, y: p.pos.y - R * 0.6, z: p.pos.z }, R)) { p.push.y = Math.max(p.push.y, 6); p.pitch = Math.max(p.pitch, 0.15); }
+  // feel round the point it hit: which sides are blocked (small probes just beyond the plane's radius)
+  let nx = 0; let nz = 0; let blocked = 0;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * 2 * Math.PI; const dx = Math.cos(a); const dz = Math.sin(a);
+    if (hits({ x: at.x + dx * (R + 1), y: at.y, z: at.z + dz * (R + 1) }, 1)) { nx -= dx; nz -= dz; blocked++; }
+  }
+  const below = hits({ x: at.x, y: at.y - R - 1, z: at.z }, 1);
+  const nl = Math.hypot(nx, nz);
+  if ((below && blocked < 3) || nl < 1e-6) { // the ground or a roof (or nothing to go by): up and on
+    p.pitch = Math.max(Math.abs(p.pitch), 0.2);
+    p.push.y = Math.max(p.push.y, 6 + p.speed * 0.1);
+    p.speed *= 0.9;
+    return 'ground';
+  }
+  nx /= nl; nz /= nl; // the wall's normal (pointing out of it)
+  const fx = -Math.sin(p.yaw); const fz = -Math.cos(p.yaw);
+  const into = -(fx * nx + fz * nz); // sine of the angle to the wall
+  if (into < GLANCE) {
+    const d = fx * nx + fz * nz;
+    const rx = fx - 2 * d * nx; const rz = fz - 2 * d * nz;
+    p.yaw = Math.atan2(-rx, -rz);
+    p.push.x = nx * 3; p.push.z = nz * 3;
+    p.speed *= 0.9;
+    return 'glance';
+  }
+  const away = Math.min(14, 4 + p.speed * 0.25);
+  p.push.x = -fx * away; p.push.y = 0; p.push.z = -fz * away;
+  if (below) { p.push.y = 6; p.pitch = Math.max(p.pitch, 0.15); }
   p.speed = 0;
+  p.fromStop = true;
+  return 'stop';
 }
 
 // Which plane each rival (red, green, purple) flies, per course and skill: the
 // Stealth or Fatso where tools/sim-race.mjs showed it beats the Classic for them.
 // Which plane each rival flies (rival order = RIVALS colours). sim-race --compare: Stealth is ~9 s faster for rivals
-// on the Marais at every skill; on the Seine and the tower the Classic wins and Fatso is far slower everywhere.
+// on the Marais at every skill; on the Seine and the tower the Classic wins; Fatso wins the Canopy Run (it smashes
+// through the trees the others have to thread).
 export const RIVAL_PLANES = {
   marais: { rookie: ['stealth', 'classic', 'classic'], pro: ['stealth', 'stealth', 'classic'], ace: ['stealth', 'stealth', 'stealth'] },
+  canopy: { rookie: ['fatso', 'classic', 'classic'], pro: ['fatso', 'fatso', 'classic'], ace: ['fatso', 'fatso', 'fatso'] },
 };
 export function rivalPlanes(courseId, skillId) {
   return (RIVAL_PLANES[courseId] && RIVAL_PLANES[courseId][skillId]) || ['classic', 'classic', 'classic'];

@@ -314,6 +314,21 @@ export function footprintDistanceRings(rings, x, z) {
   return d;
 }
 
+// Distance from a point to a tree (crown ellipsoid or trunk), 0 inside.
+export function treeSolid(t, y, th, cr) {
+  const a = Math.max(1.5, cr * 1.08 * 0.92); const b = Math.max(1.2, th * 0.48 * 0.92);
+  return { tree: true, tile: t.tile, k: t.k, x: t.x, z: t.z, y: y + th * 0.6, a, b, base: y, ttop: y + th * 0.45, tr: Math.max(0.25, cr * 0.08),
+    minX: t.x - a, maxX: t.x + a, minZ: t.z - a, maxZ: t.z + a };
+}
+export function treeDist(s, p) {
+  const dh = Math.hypot(p.x - s.x, p.z - s.z); const dy = p.y - s.y;
+  const q = Math.hypot(dh / s.a, dy / s.b);
+  const crown = q <= 1 ? 0 : Math.hypot(dh, dy) * (1 - 1 / q);
+  const ty = p.y < s.base ? s.base - p.y : (p.y > s.ttop ? p.y - s.ttop : 0);
+  const trunk = Math.hypot(Math.max(0, dh - s.tr), ty);
+  return Math.min(crown, trunk);
+}
+
 // radius: the default collision sphere; gridRadius: the largest radius test() will be asked about.
 export function makeParisHitTest(paris, radius, gridRadius = radius) {
   const solids = []; // { rings, bottom, top, minX, maxX, minZ, maxZ } or a tree { x, z, y, r }
@@ -359,9 +374,9 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
     const g = terrainAt(paris.terrain, t.x, t.z); const roof = roofAt(t.x, t.z);
     const onRoof = roof > g + 3; const S = paris.meta.scale; // roof-garden trees are small (as paris-worker.js draws them)
     const y = onRoof ? roof : g; const th = onRoof ? Math.min(t.h, 7 * S) : t.h; const cr = onRoof ? Math.min(t.crown, 2.6 * S) : t.crown;
-    // the crown (a ball around 62% of the height); trunks are thin enough to ignore
-    const r = Math.max(2, cr * 0.75);
-    solids.push({ tree: true, tile: t.tile, k: t.k, x: t.x, z: t.z, y: y + th * 0.62, r, minX: t.x - r, maxX: t.x + r, minZ: t.z - r, maxZ: t.z + r });
+    // As drawn (paris-scene.js treeGeo): a wide, flat crown (1.08 x crown across, 0.48 x height up and down,
+    // centred at 60% of the height; 0.92 for the facets) and a trunk (0.08 x crown thick, 45% of the height).
+    solids.push(treeSolid(t, y, th, cr));
   });
   const defaultRadius = radius;
   const grid = new Map();
@@ -390,7 +405,7 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
       if (p.x < s.minX - radius || p.x > s.maxX + radius || p.z < s.minZ - radius || p.z > s.maxZ + radius) continue;
       if (s.tree) {
         if (smashed.has(idx)) continue;
-        if (Math.hypot(p.x - s.x, (p.y - s.y) * 1.4, p.z - s.z) < s.r + radius * 0.5) {
+        if (treeDist(s, p) < radius * 0.6) {
           if (!(opts && opts.smash)) return true;
           smashed.add(idx);
           test.onSmash && test.onSmash(s);
@@ -419,7 +434,7 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
           if (p.x < s.minX - best || p.x > s.maxX + best || p.z < s.minZ - best || p.z > s.maxZ + best) continue;
           let d;
           if (s.tree && smashed.has(idx)) continue;
-          if (s.tree) d = Math.hypot(p.x - s.x, (p.y - s.y) * 1.4, p.z - s.z) - s.r;
+          if (s.tree) d = treeDist(s, p);
           else {
             const dh = footprintDistanceRings(s.rings, p.x, p.z);
             const dy = p.y > s.top ? p.y - s.top : (p.y < s.bottom ? s.bottom - p.y : 0);
@@ -432,6 +447,15 @@ export function makeParisHitTest(paris, radius, gridRadius = radius) {
     return best;
   };
   test.count = solids.length;
+  // What a sphere at p touches first: 'ground', a tree solid or a building solid (tools).
+  test.which = (p, radius = defaultRadius) => {
+    if (p.y < terrainAt(paris.terrain, p.x, p.z) + 1.6 * (radius / 3.2)) return 'ground';
+    for (const idx of grid.get(Math.floor(p.x / CELL) * 100000 + Math.floor(p.z / CELL)) || []) {
+      const s = solids[idx];
+      if (s.tree ? treeDist(s, p) < radius * 0.6 : (p.y - radius <= s.top && p.y + radius >= s.bottom && Math.hypot(footprintDistanceRings(s.rings, p.x, p.z), p.y > s.top ? p.y - s.top : (p.y < s.bottom ? s.bottom - p.y : 0)) < radius)) return s;
+    }
+    return null;
+  };
   test.resetSmashed = () => { const had = smashed.size; smashed.clear(); return had; };
   return test;
 }
