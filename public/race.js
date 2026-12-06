@@ -663,6 +663,7 @@ function unstick(race, bot) {
 export const RIVAL_PLANES = {
   marais: { rookie: ['stealth', 'classic', 'classic'], pro: ['stealth', 'stealth', 'classic'], ace: ['stealth', 'stealth', 'stealth'] },
   canopy: { rookie: ['fatso', 'classic', 'classic'], pro: ['fatso', 'fatso', 'classic'], ace: ['fatso', 'fatso', 'fatso'] },
+  seine: { ace: ['stealth', 'fatso', 'classic'] }, // no plane wins the Seine: Hard is one of each
 };
 export function rivalPlanes(courseId, skillId) {
   return (RIVAL_PLANES[courseId] && RIVAL_PLANES[courseId][skillId]) || ['classic', 'classic', 'classic'];

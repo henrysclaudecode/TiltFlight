@@ -42,7 +42,7 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 - Graphics are always full (no Low option): sun shadows following the camera (screen.js updateSun), close-up detail, detailed near trees.
 - Planes: race.js PLANES (classic, stealth, fatso: cruise, boost, boostTime, refill, turn, radius, accel, mass, tricks, invincible), shared by the player and the rivals.
   The hit test takes a per-call radius (grid built with MAX_PLANE_RADIUS). Fatso bounces (race.js bounce) instead of crashing.
-  Rival planes per course and skill: race.js RIVAL_PLANES, chosen from `node tools/sim-race.mjs 3 --compare` (Stealth on the Marais, Fatso on the Canopy Run).
+  Rival planes per course and skill: race.js RIVAL_PLANES, chosen from `node tools/sim-race.mjs 3 --compare` (Stealth on the Marais, Fatso on the Canopy Run, Seine Hard = one of each since no plane wins there).
   `node tools/course-check.mjs <id> --plane fatso` checks room for a bigger hitbox (it bounces, so tight spots stay flyable; trees don't count for it).
   Balance circle: Stealth beats Classic (speed), Fatso beats Stealth (slipstream: race.js draftSpeed, P.draft; within 40 m behind a faster plane
   it's pulled to 15% faster than it, applied as p.draft in stepPlane, for rivals and the player; rams steal 20-40% by the victim's speed),
