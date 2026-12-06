@@ -81,6 +81,17 @@ Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Ti
 6. Tap **Start** on the phone (on iPhone, tap **Allow** for motion access)
    and hold the phone sideways.
 
+## Play online (Render)
+
+The repo is ready for [Render](https://render.com): sign in with GitHub, choose **New > Web Service**
+(or **New > Blueprint**, which reads `render.yaml`), pick this repo, build command `npm install`,
+start command `npm start`. Render gives the game an HTTPS address; open it on any big screen and scan its QR code.
+
+- Every big screen gets its own 4-letter room code (in its QR code), so many people can play at once.
+- Only one phone can fly each screen. If that phone drops out it gets 20 seconds to come back before another phone can join.
+- On the free plan the server sleeps after about 15 minutes with no visitors, and the next visitor waits about a minute.
+- Records and ghosts are saved in each big screen's browser.
+
 ## How to play
 
 | On the phone | Does |

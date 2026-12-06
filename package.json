@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Big-screen browser flight game controlled by tilting your phone.",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js"
   },

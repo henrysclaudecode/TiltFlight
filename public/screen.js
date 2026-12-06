@@ -1876,7 +1876,18 @@ function runRace(dt) {
 // ---------------------------------------------------------------------------
 // Networking
 // ---------------------------------------------------------------------------
-const socket = io({ query: { role: 'screen' }, transports: ['websocket'] });
+// Each big screen has its own room; the code is kept in this tab so a reload keeps the phone paired.
+const ROOM_KEY = 'tiltflight.room';
+const savedRoom = (() => { try { return sessionStorage.getItem(ROOM_KEY) || ''; } catch (_) { return ''; } })();
+const socket = io({ query: { role: 'screen', room: savedRoom }, transports: ['websocket'] });
+socket.on('room', (info) => {
+  socket.io.opts.query = { role: 'screen', room: info.code }; // reconnects ask for the same room
+  try { sessionStorage.setItem(ROOM_KEY, info.code); } catch (_) { /* storage blocked */ }
+  if (info.qr) { $('qr').src = info.qr; $('qr-paused').src = info.qr; }
+  $('controller-url').textContent = info.url;
+  // online there's no Wi-Fi or certificate step
+  document.querySelectorAll('.local-only').forEach((el) => { el.hidden = !!info.hosted; });
+});
 socket.on('controller-status', ({ connected }) => onControllerStatus(connected));
 socket.on('btn', onButton);
 socket.on('volume', setVolumes);
@@ -1890,14 +1901,6 @@ socket.on('input', (data) => {
 });
 socket.on('disconnect', () => onControllerStatus(false));
 
-fetch('/api/info')
-  .then((r) => r.json())
-  .then((info) => {
-    $('qr').src = info.qr;
-    $('qr-paused').src = info.qr;
-    $('controller-url').textContent = info.controllerUrl;
-  })
-  .catch(() => { $('controller-url').textContent = 'Could not load the controller address.'; });
 
 // ---------------------------------------------------------------------------
 // Main loop
@@ -2021,6 +2024,7 @@ window.__tiltFlight = {
   trick(kind, dir) { startTrick(kind, dir); },
   startTrial(id) { const c = courses.find((x) => x.id === id); if (c) startTrial(c); },
   showCourse(id) { ringGroups.forEach(({ group, meshes }, k) => { group.visible = k === id; meshes.forEach((m) => { m.visible = true; m.material.opacity = 1; }); }); }, // test: rings on view
+  get phone() { return controllerConnected; },
   get audio() { return { running: audio.running, volumes: audio.volumes, loaded: audio.loaded }; },
   get graphics() { return 'high'; },
   get input() { return { ...input }; },

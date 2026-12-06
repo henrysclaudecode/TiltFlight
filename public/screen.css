@@ -462,3 +462,4 @@ body.gated .panel-screen, body.gated #hud { display: none !important; }
 .gate-btn:active { transform: translateY(3px); box-shadow: 0 3px 0 rgba(0,0,0,0.25); }
 .options li[data-action="plane"] { flex-wrap: wrap; row-gap: 0; }
 .options li[data-action="plane"] .plane-sub { flex-basis: 100%; text-align: left; }
+[hidden] { display: none !important; }

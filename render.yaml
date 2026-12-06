@@ -1,0 +1,10 @@
+# Render blueprint: New > Blueprint, pick this repo. (Or New > Web Service with the same commands.)
+# Render sets PORT and RENDER_EXTERNAL_URL; server.js then runs one HTTP server and Render adds HTTPS.
+services:
+  - type: web
+    name: tilt-flight
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    autoDeploy: true

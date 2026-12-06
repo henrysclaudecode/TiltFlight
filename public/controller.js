@@ -435,10 +435,45 @@
   function connect() {
     if (socket) return;
     setStatus('connecting', 'Connecting…');
-    socket = io({ query: { role: 'controller' }, transports: ['websocket'] });
+    // The room comes from the big screen's QR code; the phone id lets this phone back in after a drop
+    // while any other phone is kept out (one player per big screen).
+    const room = new URLSearchParams(location.search).get('room') || '';
+    let pid = '';
+    try { pid = localStorage.getItem('tiltflight.pid') || ''; } catch (_) { /* storage blocked */ }
+    if (!pid) {
+      pid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      try { localStorage.setItem('tiltflight.pid', pid); } catch (_) { /* storage blocked */ }
+    }
+    if (!room) {
+      setStatus('', 'Not connected');
+      show('wait');
+      $('wait-text').textContent = 'Scan the QR code on the big screen to play.';
+      return;
+    }
+    socket = io({ query: { role: 'controller', room, pid }, transports: ['websocket'] });
+    let blocked = false;
+    const retry = (ms) => setTimeout(() => { if (!socket.connected) socket.connect(); }, ms);
+    socket.on('busy', () => { // someone else is flying this screen: keep checking in case they leave
+      blocked = true;
+      setStatus('', 'Screen in use');
+      show('wait');
+      $('wait-text').textContent = 'Someone is already flying on this screen. Only one phone can play per screen.';
+      retry(5000);
+    });
+    socket.on('no-room', () => { // the screen isn't there (closed, or the server just restarted)
+      blocked = true;
+      setStatus('connecting', 'Waiting for the big screen…');
+      show('wait');
+      $('wait-text').textContent = 'Waiting for the big screen… If it was closed, scan its QR code again.';
+      retry(3000);
+    });
 
     socket.on('connect', () => setStatus('connected', 'Connected'));
+    socket.on('joined', () => { // in: wait for the big screen to say what to show
+      if (blocked) { blocked = false; setStatus('connected', 'Connected'); $('wait-text').textContent = 'Connecting…'; }
+    });
     socket.on('disconnect', () => {
+      if (blocked) return; // the busy / no-room message stays up
       setStatus('connecting', 'Reconnecting…');
       setMode(null);
       show('wait');
@@ -458,9 +493,9 @@
     });
     socket.on('replaced', () => {
       socket.io.opts.reconnection = false;
-      setStatus('', 'Another phone took over');
+      setStatus('', 'Opened in another tab');
       show('wait');
-      $('wait-text').textContent = 'Another phone is now the controller.';
+      $('wait-text').textContent = 'The controller is open in another tab or window.';
     });
   }
 })();

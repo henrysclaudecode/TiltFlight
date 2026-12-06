@@ -24,7 +24,12 @@ npm start   (or npx expo start, etc.)
 For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/heads/main.zip, folder C:\Users\ichbi\Downloads\TiltFlight-main, no login, start with `npm start`, play link http://localhost:3000 (then scan the QR code with the phone).
 
 ## Project
-- `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller
+- `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller?room=CODE
+- Rooms (server.js): each screen gets a 4-letter room (sent as 'room' {code, url, qr, hosted}; kept in sessionStorage so a reload keeps it).
+  ONE phone per room: the first phone's id (localStorage tiltflight.pid) owns it; others get 'busy' (retry every 5 s) while the owner is
+  connected or within OWNER_GRACE 20 s of dropping; an unknown room = 'no-room' (retry every 3 s). Rooms with no screen expire after 10 min.
+- Hosted (Render, render.yaml): RENDER_EXTERNAL_URL or PUBLIC_URL set -> one HTTP server on PORT (the host adds HTTPS), QR = public URL,
+  the Wi-Fi/certificate steps on the title screen are hidden (.local-only). Test locally: `PORT=3100 PUBLIC_URL=http://localhost:3100 npm start`.
 - Phone flight screen: Escape top-left, Recenter top-centre, right under the Connected status.
 - Game code: public/screen.js (controls at top); flight physics + race rivals: public/race.js (tuning at top); controller: public/controller.js
 - After changing rivals, the courses or the city, run `node tools/sim-race.mjs 4` (rival-only races, a few seconds): every rival should finish with few crashes.

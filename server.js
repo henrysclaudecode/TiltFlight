@@ -2,8 +2,12 @@
 // and relays messages between them over Socket.IO.
 //
 //   Big screen  -> http://localhost:3000            (plain HTTP is fine on the laptop)
-//   Phone       -> https://<laptop-ip>:3443/controller  (HTTPS: iPhone only shares
+//   Phone       -> https://<laptop-ip>:3443/controller?room=CODE  (HTTPS: iPhone only shares
 //                                                    motion sensors over a secure page)
+//
+// Hosted (Render sets RENDER_EXTERNAL_URL; elsewhere set PUBLIC_URL): one HTTP server on PORT,
+// the host provides HTTPS, and the QR codes point at the public address.
+// Every big screen gets its own room (a 4-letter code in its QR code) and only one phone can fly it.
 
 import express from 'express';
 import http from 'node:http';
@@ -39,7 +43,9 @@ function lanAddress() {
   return preferred ? preferred.address : 'localhost';
 }
 const LAN_IP = lanAddress();
-const CONTROLLER_URL = `https://${LAN_IP}:${HTTPS_PORT}/controller`;
+const PUBLIC_URL = (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+const HOSTED = !!PUBLIC_URL;
+const CONTROLLER_BASE = HOSTED ? `${PUBLIC_URL}/controller` : `https://${LAN_IP}:${HTTPS_PORT}/controller`;
 
 // ---------------------------------------------------------------------------
 // Self-signed certificate, generated once and reused (regenerated if the IP changes)
@@ -79,71 +85,102 @@ app.get('/controller', (_req, res) => res.sendFile(path.join(publicDir, 'control
 app.get('/vendor/three.module.js', (_req, res) =>
   res.sendFile(path.join(__dirname, 'node_modules/three/build/three.module.js')));
 
-let qrDataUrl = null;
-app.get('/api/info', async (_req, res) => {
-  if (!qrDataUrl) {
-    qrDataUrl = await QRCode.toDataURL(CONTROLLER_URL, { margin: 1, width: 360 });
-  }
-  res.json({ controllerUrl: CONTROLLER_URL, qr: qrDataUrl });
-});
-
 app.use(express.static(publicDir));
 
 const httpServer = http.createServer(app);
-const httpsServer = https.createServer(loadCertificate(), app);
+const httpsServer = HOSTED ? null : https.createServer(loadCertificate(), app);
 
-// One Socket.IO instance attached to both servers, so the screen (HTTP) and
-// the phone (HTTPS) share the same rooms and events.
+// One Socket.IO server on both: the big screen (HTTP) and the phone (HTTPS) share the same rooms and events.
 const io = new Server({ transports: ['websocket'], pingInterval: 5000, pingTimeout: 6000 });
 io.attach(httpServer);
-io.attach(httpsServer);
+if (httpsServer) io.attach(httpsServer);
 
 // ---------------------------------------------------------------------------
-// Relay: exactly one screen and one controller; the newest connection wins.
+// Rooms: one big screen + at most ONE phone each.
+// The phone that joins first owns the room (its id is kept in the phone's browser), so a reload or a
+// dropped connection gets it straight back in; any other phone is turned away while the owner is
+// connected or for OWNER_GRACE after it drops. A room with no screen is forgotten after ROOM_TTL.
 // ---------------------------------------------------------------------------
-let screen = null;
-let controller = null;
+const OWNER_GRACE = 20 * 1000;
+const ROOM_TTL = 10 * 60 * 1000;
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
+const rooms = new Map(); // code -> { code, screen, controller, owner, ownerLeft, screenLeft, qr }
 
-function sendControllerStatus() {
-  screen?.emit('controller-status', { connected: !!controller });
+const cleanCode = (c) => (typeof c === 'string' && /^[A-Z]{4}$/.test(c.toUpperCase()) ? c.toUpperCase() : null);
+function newCode() {
+  for (;;) {
+    let c = '';
+    for (let i = 0; i < 4; i++) c += CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)];
+    if (!rooms.has(c)) return c;
+  }
 }
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, r] of rooms) if (!r.screen && now - r.screenLeft > ROOM_TTL) rooms.delete(code);
+}, 60 * 1000).unref();
+
+const sendControllerStatus = (room) => room.screen?.emit('controller-status', { connected: !!room.controller });
 
 io.on('connection', (socket) => {
-  const role = socket.handshake.query.role;
+  const { role } = socket.handshake.query;
 
   if (role === 'screen') {
-    if (screen && screen.id !== socket.id) screen.disconnect(true);
-    screen = socket;
-    sendControllerStatus();
+    // A reloaded screen asks for its old code back (kept in its browser tab), so the phone reconnects to it.
+    const asked = cleanCode(socket.handshake.query.room);
+    let room = asked && rooms.get(asked);
+    if (room && room.screen && room.screen.connected) room = null; // taken by another open screen
+    if (!room) {
+      const code = asked && !rooms.has(asked) ? asked : newCode();
+      room = { code, screen: null, controller: null, owner: null, ownerLeft: 0, screenLeft: 0, qr: null };
+      rooms.set(code, room);
+    }
+    room.screen = socket;
+    const url = `${CONTROLLER_BASE}?room=${room.code}`;
+    (room.qr ? Promise.resolve(room.qr) : QRCode.toDataURL(url, { margin: 1, width: 360 }))
+      .then((qr) => { room.qr = qr; socket.emit('room', { code: room.code, url, qr, hosted: HOSTED }); })
+      .catch(() => socket.emit('room', { code: room.code, url, qr: null, hosted: HOSTED }));
+    sendControllerStatus(room);
 
-    socket.on('mode', (mode) => controller?.emit('mode', mode));
-    socket.on('volume', (v) => controller?.emit('volume', v)); // saved volumes -> the phone's sliders
-    socket.on('plane', (p) => controller?.emit('plane', p)); // the chosen plane: throttle range, trick pad
+    socket.on('mode', (mode) => room.controller?.emit('mode', mode));
+    socket.on('volume', (v) => room.controller?.emit('volume', v)); // saved volumes -> the phone's sliders
+    socket.on('plane', (p) => room.controller?.emit('plane', p)); // the chosen plane: throttle range, trick pad
 
     socket.on('disconnect', () => {
-      if (screen === socket) screen = null;
+      if (room.screen !== socket) return;
+      room.screen = null;
+      room.screenLeft = Date.now();
     });
     return;
   }
 
   if (role === 'controller') {
-    if (controller && controller.id !== socket.id) {
-      controller.emit('replaced');
-      controller.disconnect(true);
+    const room = rooms.get(cleanCode(socket.handshake.query.room));
+    const pid = String(socket.handshake.query.pid || '').slice(0, 64);
+    if (!room) { socket.emit('no-room'); socket.disconnect(true); return; }
+    const ownerHere = room.controller && room.controller.connected;
+    const graceLeft = !ownerHere && room.owner && Date.now() - room.ownerLeft < OWNER_GRACE;
+    if (room.owner && pid !== room.owner && (ownerHere || graceLeft)) {
+      socket.emit('busy'); socket.disconnect(true); return;
     }
-    controller = socket;
-    sendControllerStatus();
+    if (room.controller && room.controller.id !== socket.id) { // the same phone again (e.g. a second tab)
+      room.controller.emit('replaced');
+      room.controller.disconnect(true);
+    }
+    room.owner = pid || null;
+    room.controller = socket;
+    socket.emit('joined', { code: room.code });
+    sendControllerStatus(room);
 
     // Tilt + boost packets: volatile = drop instead of queueing if late.
-    socket.on('input', (data) => screen?.volatile.emit('input', data));
-    socket.on('btn', (name) => screen?.emit('btn', name));
-    socket.on('volume', (v) => screen?.emit('volume', v)); // the phone's sliders -> the big screen
+    socket.on('input', (data) => room.screen?.volatile.emit('input', data));
+    socket.on('btn', (name) => room.screen?.emit('btn', name));
+    socket.on('volume', (v) => room.screen?.emit('volume', v)); // the phone's sliders -> the big screen
 
     socket.on('disconnect', () => {
-      if (controller === socket) {
-        controller = null;
-        sendControllerStatus();
-      }
+      if (room.controller !== socket) return;
+      room.controller = null;
+      room.ownerLeft = Date.now();
+      sendControllerStatus(room);
     });
     return;
   }
@@ -152,12 +189,16 @@ io.on('connection', (socket) => {
 });
 
 httpServer.listen(HTTP_PORT, () => {
+  if (HOSTED) {
+    console.log(`Tilt Flight is running on port ${HTTP_PORT}: ${PUBLIC_URL}`);
+    return;
+  }
   httpsServer.listen(HTTPS_PORT, () => {
     console.log('');
     console.log('  Tilt Flight is running');
     console.log('');
     console.log(`  Big screen:  http://localhost:${HTTP_PORT}`);
-    console.log(`  Phone:       ${CONTROLLER_URL}   (or scan the QR code on the big screen)`);
+    console.log('  Phone:       scan the QR code on the big screen');
     console.log('');
     console.log('  Phone and computer must be on the same Wi-Fi.');
     console.log('  First time on the phone: accept the security warning for the local certificate.');
