@@ -707,7 +707,7 @@ scene.add(landMarker);
 // Dodge roll: a full roll towards the swipe's side that slides the plane DODGE_SIDE m sideways in DODGE_TIME,
 // keeping its heading and speed (to get out of the way of something it can't turn round); DODGE_COOL s before the next.
 const LOOP_RADIUS = 12;
-const DODGE_SIDE = 18;
+const DODGE_SIDE = 30;
 const DODGE_TIME = 0.8;
 const DODGE_COOL = 1;
 function startTrick(kind, dir = 1) {
@@ -740,7 +740,10 @@ function stepTrick(dt, ceiling) {
   if (k.kind === 'roll') { // slide sideways, eased
     const want = DODGE_SIDE * e * k.dir;
     flight.pos.addScaledVector(k.side, want - k.slid);
-    camCarry.addScaledVector(k.side, want - k.slid); // the camera slides with it (no lag, so it can't look like it drifts back)
+    // the camera trails the slide (e^2 lags e) so you see the plane move across while it spins,
+    // but lands exactly on the new line when the roll ends: no catching up afterwards
+    camCarry.addScaledVector(k.side, want - k.slid);
+    camTrail.copy(k.side).multiplyScalar(DODGE_SIDE * e * e * k.dir - want); // ≤ 0 along the slide, 0 at the end
     k.slid = want;
   }
   flight.pos.y = Math.min(flight.pos.y, ceiling);
@@ -765,6 +768,8 @@ const camLook = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const camCarry = new THREE.Vector3(); // sideways dodge-roll slide, applied to the camera 1:1
+const camTrail = new THREE.Vector3(); // display-only lag during the roll (the camera's state never holds it)
+const camTrailShown = new THREE.Vector3();
 
 function placeChaseCamera(snap, dt = 0.016) {
   const k = flight.trick;
@@ -789,6 +794,8 @@ function placeChaseCamera(snap, dt = 0.016) {
   const moved = placeChaseCamera.prev ? tmp2.subVectors(flight.pos, placeChaseCamera.prev) : null;
   placeChaseCamera.prev = (placeChaseCamera.prev || new THREE.Vector3()).copy(flight.pos);
   if (lookBack && moved && !snap) { camera.position.add(moved); camLook.add(moved); }
+  camera.position.sub(camTrailShown); camLook.sub(camTrailShown); // take last frame's display lag back out
+  if (!flight.trick) camTrail.set(0, 0, 0);
   if (!snap) { camera.position.add(camCarry); camLook.add(camCarry); }
   camCarry.set(0, 0, 0);
   if (snap) {
@@ -798,6 +805,7 @@ function placeChaseCamera(snap, dt = 0.016) {
     camera.position.lerp(camTarget, 1 - Math.exp(-5 * dt));
     camLook.lerp(look, 1 - Math.exp(-8 * dt));
   }
+  camTrailShown.copy(camTrail); camera.position.add(camTrailShown); camLook.add(camTrailShown);
   const floor = parisWorld.terrainAt(camera.position.x, camera.position.z) + 2;
   if (camera.position.y < floor) camera.position.y = floor;
   camera.up.set(k ? 0 : Math.sin(flight.roll) * 0.18, 1, 0).normalize();
