@@ -521,7 +521,6 @@ function stepFlight(dt) {
   const levelAssist = Math.abs(input.roll) < LEVEL_ASSIST_ZONE;
   let rollTarget = levelAssist ? 0 : turnCurve(applyDeadzone(input.roll) / fullTurn) * MAX_BANK * DEG;
   let rollAssisted = levelAssist;
-  flight.steering = !levelAssist || applyDeadzone(input.pitch) !== 0; // re-centres the camera after a dodge roll
   const pitchTarget = clamp(applyDeadzone(input.pitch) * TILT_GAIN, -MAX_PITCH, MAX_PITCH) * DEG;
   flight.notice = null;
   if (race && RACE_LIMIT - race.t < 60) flight.notice = { text: `${Math.ceil(RACE_LIMIT - race.t)} s left`, info: false };
@@ -743,10 +742,7 @@ function stepTrick(dt, ceiling) {
     flight.pos.addScaledVector(k.side, want - k.slid);
     // the camera trails the slide (e^2 lags e) so you see the plane move across while it spins,
     // but lands exactly on the new line when the roll ends: no catching up afterwards
-    camCarry.addScaledVector(k.side, want - k.slid);
-    camHeld.addScaledVector(k.side, k.slid - want); // ...but is shown where it was: the plane flies out across the screen
-    if (camHeld.length() > DODGE_SIDE) camHeld.setLength(DODGE_SIDE); // a second roll can't push it off screen
-    camRecenter = null;
+    camCarry.addScaledVector(k.side, want - k.slid); // the camera follows the slide exactly: nothing moves after the roll
     k.slid = want;
   }
   flight.pos.y = Math.min(flight.pos.y, ceiling);
@@ -771,12 +767,6 @@ const camLook = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const camCarry = new THREE.Vector3(); // sideways dodge-roll slide, applied to the camera 1:1
-// Dodge roll: the camera doesn't slide with the plane, so it stays out to the side of the screen; once you steer
-// again the camera re-centres over CAM_RECENTER s. camHeld is display-only (the chase state never holds it).
-const camHeld = new THREE.Vector3();
-const camShown = new THREE.Vector3();
-const CAM_RECENTER = 1.5;
-let camRecenter = null; // { t, from }
 
 function placeChaseCamera(snap, dt = 0.016) {
   const k = flight.trick;
@@ -801,17 +791,6 @@ function placeChaseCamera(snap, dt = 0.016) {
   const moved = placeChaseCamera.prev ? tmp2.subVectors(flight.pos, placeChaseCamera.prev) : null;
   placeChaseCamera.prev = (placeChaseCamera.prev || new THREE.Vector3()).copy(flight.pos);
   if (lookBack && moved && !snap) { camera.position.add(moved); camLook.add(moved); }
-  camera.position.sub(camShown); camLook.sub(camShown); // take last frame's display offset back out
-  if (snap) { camHeld.set(0, 0, 0); camRecenter = null; }
-  if (!flight.trick && camHeld.lengthSq() > 0) {
-    if (!camRecenter && flight.steering) camRecenter = { t: 0, from: camHeld.clone() };
-    if (camRecenter) {
-      camRecenter.t += dt;
-      const u = Math.min(1, camRecenter.t / CAM_RECENTER);
-      camHeld.copy(camRecenter.from).multiplyScalar(1 - u * u * (3 - 2 * u)); // smooth start and stop
-      if (u >= 1) { camHeld.set(0, 0, 0); camRecenter = null; }
-    }
-  }
   if (!snap) { camera.position.add(camCarry); camLook.add(camCarry); }
   camCarry.set(0, 0, 0);
   if (snap) {
@@ -821,7 +800,6 @@ function placeChaseCamera(snap, dt = 0.016) {
     camera.position.lerp(camTarget, 1 - Math.exp(-5 * dt));
     camLook.lerp(look, 1 - Math.exp(-8 * dt));
   }
-  camShown.copy(camHeld); camera.position.add(camShown); camLook.add(camShown);
   const floor = parisWorld.terrainAt(camera.position.x, camera.position.z) + 2;
   if (camera.position.y < floor) camera.position.y = floor;
   camera.up.set(k ? 0 : Math.sin(flight.roll) * 0.18, 1, 0).normalize();
@@ -2025,7 +2003,7 @@ requestAnimationFrame(frame);
 // Small hook for automated checks.
 window.__tiltFlight = {
   get state() { return state; },
-  get camera() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z, held: camHeld.length() }; },
+  get camera() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z}; },
   get flight() { return { x: flight.pos.x, y: flight.pos.y, z: flight.pos.z, yaw: flight.yaw, pitch: flight.pitch, roll: flight.roll, speed: flight.speed, boost: flight.boost, time: flight.time }; },
   get ceiling() { return PARIS_CEILING; },
   get world() { return 'paris'; },
