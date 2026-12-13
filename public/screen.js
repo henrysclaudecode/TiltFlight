@@ -1112,6 +1112,7 @@ function setState(next) {
   const hudOn = RUN_VIEW_STATES.includes(next) || (next === 'paused' && resumeAfterCenter);
   $('hud').classList.toggle('hidden', !hudOn);
   $('hud').classList.toggle('trial', onCourse());
+  $('hud').classList.toggle('free', gameMode === 'free'); // Free Flight: the radar
   $('hud').classList.toggle('race', gameMode === 'race');
   hud2Root.className = `${$('hud').className} hud2`;
   if (next !== 'countdown' && next !== 'rewinding') $('ui-countdown').classList.add('hidden');
@@ -1797,7 +1798,7 @@ function updateHud() {
     hud.rings.textContent = `${Math.min(ringIndex + 1, total)} / ${total}`;
     updateArrow();
     drawMinimap();
-  }
+  } else if (gameMode === 'free') drawRadar();
 }
 
 // Arrow at the screen edge when the next ring is out of view.
@@ -1888,8 +1889,113 @@ function drawMinimap() {
   g.lineTo(R, R + 3);
   g.lineTo(R - 6, R + 7);
   g.closePath();
-  g.fillStyle = '#ff7a1a';
+  g.fillStyle = cur === P2 ? P2_COLOR_CSS : '#ff7a1a';
   g.fill();
+}
+
+// Free Flight radar (same spot as the course map): heading-up, RADAR_RANGE round you. Bots are dots
+// (red = after you), the other player in split screen is their colour, the landing strip is drawn
+// (or a pip on the rim points to it when it's out of range). A sweep goes round, like a real one.
+const RADAR_RANGE = 1400; // game m from the plane to the edge (~620 m real)
+function drawRadar() {
+  const c = hud.map;
+  const size = c.clientWidth;
+  if (!size) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (c.width !== Math.round(size * dpr)) { c.width = c.height = Math.round(size * dpr); }
+  const g = mapCtx;
+  const R = size / 2;
+  const k = R / RADAR_RANGE;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, size, size);
+  // the screen: dark green-black disc, range rings, cross hairs
+  g.beginPath();
+  g.arc(R, R, R - 1, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(8, 22, 16, 0.78)';
+  g.fill();
+  g.strokeStyle = 'rgba(110, 231, 160, 0.22)';
+  g.lineWidth = 1;
+  for (const f of [1 / 3, 2 / 3]) { g.beginPath(); g.arc(R, R, R * f, 0, Math.PI * 2); g.stroke(); }
+  g.beginPath(); g.moveTo(R, 2); g.lineTo(R, size - 2); g.moveTo(2, R); g.lineTo(size - 2, R); g.stroke();
+  g.beginPath(); g.arc(R, R, R - 1.5, 0, Math.PI * 2); g.strokeStyle = 'rgba(110, 231, 160, 0.5)'; g.lineWidth = 2; g.stroke();
+  // the sweep
+  const a = (performance.now() / 1000) * 2.2;
+  g.save();
+  g.beginPath(); g.arc(R, R, R - 2, 0, Math.PI * 2); g.clip();
+  for (let i = 0; i < 6; i++) {
+    g.beginPath(); g.moveTo(R, R); g.arc(R, R, R, a - (i + 1) * 0.09, a - i * 0.09); g.closePath();
+    g.fillStyle = `rgba(110, 231, 160, ${0.16 * (1 - i / 6)})`; g.fill();
+  }
+  g.restore();
+  // world -> radar: relative to the plane, turned so its heading points up
+  const cy = Math.cos(flight.yaw); const sy = Math.sin(flight.yaw);
+  const toMap = (x, z) => {
+    const dx = x - flight.pos.x; const dz = z - flight.pos.z;
+    return { x: R + (dx * cy - dz * sy) * k, y: R + (dx * sy + dz * cy) * k, d: Math.hypot(dx, dz) };
+  };
+  const rim = (m, inset = 6) => { // a point out of range, pulled in onto the rim
+    const ang = Math.atan2(m.y - R, m.x - R);
+    return { x: R + Math.cos(ang) * (R - inset), y: R + Math.sin(ang) * (R - inset) };
+  };
+  // the landing strip (Champ de Mars)
+  const corners = [[STRIP_FROM, -STRIP_HALF], [STRIP_TO, -STRIP_HALF], [STRIP_TO, STRIP_HALF], [STRIP_FROM, STRIP_HALF]].map(([sAlong, d]) => { const w = runway.at(sAlong, d); return toMap(w.x, w.z); });
+  const mid = runway.at((STRIP_FROM + STRIP_TO) / 2, 0); const mm = toMap(mid.x, mid.z);
+  if (mm.d < RADAR_RANGE + (STRIP_TO - STRIP_FROM) / 2) {
+    g.save();
+    g.beginPath(); g.arc(R, R, R - 2, 0, Math.PI * 2); g.clip();
+    g.beginPath(); corners.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath();
+    g.fillStyle = 'rgba(255, 154, 31, 0.28)'; g.fill();
+    g.strokeStyle = landGuide ? '#ff9a1f' : 'rgba(255, 154, 31, 0.8)'; g.lineWidth = landGuide ? 2.5 : 1.5; g.stroke();
+    g.restore();
+  } else {
+    const q = rim(mm, 7);
+    g.beginPath(); g.rect(q.x - 4.5, q.y - 4.5, 9, 9);
+    g.fillStyle = landGuide ? '#ff9a1f' : 'rgba(255, 154, 31, 0.75)'; g.fill();
+  }
+  // bots
+  if (freeBots) {
+    for (const b of freeBots.bots) {
+      if (!botVisible(b)) continue;
+      const m = toMap(b.p.pos.x, b.p.pos.z);
+      const after = b.lock && b.lockOn === cur.n - 1; // chasing you
+      if (m.d > RADAR_RANGE) {
+        if (!after) continue;
+        const q = rim(m, 5); // a hunter coming for you from out of range: a red pip on the rim
+        g.beginPath(); g.arc(q.x, q.y, 3.5, 0, Math.PI * 2); g.fillStyle = '#ff4d4f'; g.fill();
+        continue;
+      }
+      const dy = b.p.pos.y - flight.pos.y; // higher = brighter, lower = dimmer
+      g.globalAlpha = dy > 40 ? 1 : (dy < -40 ? 0.5 : 0.8);
+      g.beginPath(); g.arc(m.x, m.y, after ? 4.2 : 3, 0, Math.PI * 2);
+      g.fillStyle = after ? '#ff4d4f' : '#d8ffe8';
+      g.fill();
+      g.globalAlpha = 1;
+    }
+  }
+  // the other player (split screen): their colour, pointing their way
+  if (twoP) {
+    const o = cur === P1 ? P2 : P1;
+    if (o.plane.visible) {
+      let m = toMap(o.flight.pos.x, o.flight.pos.z);
+      const out = m.d > RADAR_RANGE;
+      if (out) m = { ...m, ...rim(m, 8) };
+      g.save();
+      g.translate(m.x, m.y);
+      g.rotate(flight.yaw - o.flight.yaw);
+      g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(0, 2.5); g.lineTo(-5, 5); g.closePath();
+      g.fillStyle = o === P2 ? P2_COLOR_CSS : '#ff7a1a';
+      g.globalAlpha = out ? 0.7 : 1;
+      g.fill();
+      g.restore();
+      g.globalAlpha = 1;
+    }
+  }
+  // you: in the middle, pointing up
+  g.beginPath();
+  g.moveTo(R, R - 9); g.lineTo(R + 6, R + 7); g.lineTo(R, R + 3); g.lineTo(R - 6, R + 7); g.closePath();
+  g.fillStyle = cur === P2 ? P2_COLOR_CSS : '#ff7a1a';
+  g.fill();
+  g.strokeStyle = 'rgba(0, 0, 0, 0.5)'; g.lineWidth = 1; g.stroke();
 }
 
 // ---------------------------------------------------------------------------

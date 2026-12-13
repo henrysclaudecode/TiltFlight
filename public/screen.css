@@ -299,6 +299,7 @@ h2 { font-size: clamp(26px, 3vw, 44px); margin-bottom: 1.2vh; }
 /* v2: time trial ------------------------------------------------------ */
 .trial-only { display: none; }
 #hud.trial .trial-only { display: block; }
+#hud.free .minimap { display: block; } /* Free Flight: the canvas is the radar */
 .hud-rings {
   position: absolute;
   top: 2.5vh;
