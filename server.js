@@ -7,7 +7,8 @@
 //
 // Hosted (Render sets RENDER_EXTERNAL_URL; elsewhere set PUBLIC_URL): one HTTP server on PORT,
 // the host provides HTTPS, and the QR codes point at the public address.
-// Every big screen gets its own room (a 4-letter code in its QR code) and only one phone can fly it.
+// Every big screen gets its own room (a 4-letter code in its QR code); one phone per seat (player 1, and
+// player 2 in split screen from a second QR code).
 
 import express from 'express';
 import http from 'node:http';
@@ -96,15 +97,18 @@ io.attach(httpServer);
 if (httpsServer) io.attach(httpsServer);
 
 // ---------------------------------------------------------------------------
-// Rooms: one big screen + at most ONE phone each.
-// The phone that joins first owns the room (its id is kept in the phone's browser), so a reload or a
+// Rooms: one big screen + at most ONE phone per seat (seat 2 = split screen player 2).
+// The phone that joins a seat first owns it (its id is kept in the phone's browser), so a reload or a
 // dropped connection gets it straight back in; any other phone is turned away while the owner is
 // connected or for OWNER_GRACE after it drops. A room with no screen is forgotten after ROOM_TTL.
 // ---------------------------------------------------------------------------
 const OWNER_GRACE = 20 * 1000;
 const ROOM_TTL = 10 * 60 * 1000;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O
-const rooms = new Map(); // code -> { code, screen, controller, owner, ownerLeft, screenLeft, qr }
+const rooms = new Map(); // code -> { code, screen, seats: [seat 1, seat 2], screenLeft, qr: [qr1, qr2] }
+// Seat 1 is player 1 (menus + flying); seat 2 is player 2 in split screen (flying only), from a second QR code.
+// Each seat takes ONE phone.
+const newSeat = () => ({ controller: null, owner: null, ownerLeft: 0 });
 
 const cleanCode = (c) => (typeof c === 'string' && /^[A-Z]{4}$/.test(c.toUpperCase()) ? c.toUpperCase() : null);
 function newCode() {
@@ -119,31 +123,37 @@ setInterval(() => {
   for (const [code, r] of rooms) if (!r.screen && now - r.screenLeft > ROOM_TTL) rooms.delete(code);
 }, 60 * 1000).unref();
 
-const sendControllerStatus = (room) => room.screen?.emit('controller-status', { connected: !!room.controller });
+const sendControllerStatus = (room) => room.screen?.emit('controller-status', {
+  connected: !!room.seats[0].controller, connected2: !!room.seats[1].controller,
+});
+const seatUrl = (room, n) => `${CONTROLLER_BASE}?room=${room.code}${n === 2 ? '&seat=2' : ''}`;
 
 io.on('connection', (socket) => {
   const { role } = socket.handshake.query;
 
   if (role === 'screen') {
-    // A reloaded screen asks for its old code back (kept in its browser tab), so the phone reconnects to it.
+    // A reloaded screen asks for its old code back (kept in its browser tab), so the phones reconnect to it.
     const asked = cleanCode(socket.handshake.query.room);
     let room = asked && rooms.get(asked);
     if (room && room.screen && room.screen.connected) room = null; // taken by another open screen
     if (!room) {
       const code = asked && !rooms.has(asked) ? asked : newCode();
-      room = { code, screen: null, controller: null, owner: null, ownerLeft: 0, screenLeft: 0, qr: null };
+      room = { code, screen: null, seats: [newSeat(), newSeat()], screenLeft: 0, qr: [null, null] };
       rooms.set(code, room);
     }
     room.screen = socket;
-    const url = `${CONTROLLER_BASE}?room=${room.code}`;
-    (room.qr ? Promise.resolve(room.qr) : QRCode.toDataURL(url, { margin: 1, width: 360 }))
-      .then((qr) => { room.qr = qr; socket.emit('room', { code: room.code, url, qr, hosted: HOSTED }); })
-      .catch(() => socket.emit('room', { code: room.code, url, qr: null, hosted: HOSTED }));
+    const url = seatUrl(room, 1); const url2 = seatUrl(room, 2);
+    const qr = (n, u) => (room.qr[n] ? Promise.resolve(room.qr[n]) : QRCode.toDataURL(u, { margin: 1, width: 360 }).then((q) => { room.qr[n] = q; return q; }).catch(() => null));
+    Promise.all([qr(0, url), qr(1, url2)])
+      .then(([q1, q2]) => socket.emit('room', { code: room.code, url, qr: q1, url2, qr2: q2, hosted: HOSTED }));
     sendControllerStatus(room);
 
-    socket.on('mode', (mode) => room.controller?.emit('mode', mode));
-    socket.on('volume', (v) => room.controller?.emit('volume', v)); // saved volumes -> the phone's sliders
-    socket.on('plane', (p) => room.controller?.emit('plane', p)); // the chosen plane: throttle range, trick pad
+    const toSeat = (n) => room.seats[n].controller;
+    socket.on('mode', (mode) => toSeat(0)?.emit('mode', mode));
+    socket.on('volume', (v) => toSeat(0)?.emit('volume', v)); // saved volumes -> the phone's sliders
+    socket.on('plane', (p) => toSeat(0)?.emit('plane', p)); // the chosen plane: throttle range, trick pad
+    socket.on('mode2', (mode) => toSeat(1)?.emit('mode', mode)); // split screen: player 2's phone
+    socket.on('plane2', (p) => toSeat(1)?.emit('plane', p));
 
     socket.on('disconnect', () => {
       if (room.screen !== socket) return;
@@ -156,30 +166,35 @@ io.on('connection', (socket) => {
   if (role === 'controller') {
     const room = rooms.get(cleanCode(socket.handshake.query.room));
     const pid = String(socket.handshake.query.pid || '').slice(0, 64);
+    const n = socket.handshake.query.seat === '2' ? 1 : 0;
     if (!room) { socket.emit('no-room'); socket.disconnect(true); return; }
-    const ownerHere = room.controller && room.controller.connected;
-    const graceLeft = !ownerHere && room.owner && Date.now() - room.ownerLeft < OWNER_GRACE;
-    if (room.owner && pid !== room.owner && (ownerHere || graceLeft)) {
-      socket.emit('busy'); socket.disconnect(true); return;
+    const seat = room.seats[n];
+    const other = room.seats[1 - n];
+    const ownerHere = seat.controller && seat.controller.connected;
+    const graceLeft = !ownerHere && seat.owner && Date.now() - seat.ownerLeft < OWNER_GRACE;
+    const otherSeatMine = pid && other.owner === pid && other.controller && other.controller.connected;
+    if ((seat.owner && pid !== seat.owner && (ownerHere || graceLeft)) || otherSeatMine) {
+      socket.emit('busy', { seat: n + 1, same: !!otherSeatMine }); socket.disconnect(true); return;
     }
-    if (room.controller && room.controller.id !== socket.id) { // the same phone again (e.g. a second tab)
-      room.controller.emit('replaced');
-      room.controller.disconnect(true);
+    if (seat.controller && seat.controller.id !== socket.id) { // the same phone again (e.g. a second tab)
+      seat.controller.emit('replaced');
+      seat.controller.disconnect(true);
     }
-    room.owner = pid || null;
-    room.controller = socket;
-    socket.emit('joined', { code: room.code });
+    seat.owner = pid || null;
+    seat.controller = socket;
+    socket.emit('joined', { code: room.code, seat: n + 1 });
     sendControllerStatus(room);
 
-    // Tilt + boost packets: volatile = drop instead of queueing if late.
-    socket.on('input', (data) => room.screen?.volatile.emit('input', data));
-    socket.on('btn', (name) => room.screen?.emit('btn', name));
-    socket.on('volume', (v) => room.screen?.emit('volume', v)); // the phone's sliders -> the big screen
+    // Tilt + boost packets: volatile = drop instead of queueing if late. Player 2's come in as input2 / btn2.
+    const sfx = n === 1 ? '2' : '';
+    socket.on('input', (data) => room.screen?.volatile.emit('input' + sfx, data));
+    socket.on('btn', (name) => room.screen?.emit('btn' + sfx, name));
+    if (n === 0) socket.on('volume', (v) => room.screen?.emit('volume', v)); // the phone's sliders -> the big screen
 
     socket.on('disconnect', () => {
-      if (room.controller !== socket) return;
-      room.controller = null;
-      room.ownerLeft = Date.now();
+      if (seat.controller !== socket) return;
+      seat.controller = null;
+      seat.ownerLeft = Date.now();
       sendControllerStatus(room);
     });
     return;

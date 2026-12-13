@@ -330,8 +330,14 @@ export async function createParis(scene, renderer, { radius, maxRadius = radius 
     return out.sort((a, b) => a.d - b.d);
   }
 
+  // pos: one point, or several (split screen: both cameras); a tile counts by its nearest point.
   function update(pos) {
-    const wanted = want(pos);
+    let wanted;
+    if (Array.isArray(pos)) {
+      const best = new Map();
+      for (const q of pos) for (const w of want(q)) { const b = best.get(w.tile); if (!b || w.d < b.d) best.set(w.tile, w); }
+      wanted = [...best.values()].sort((a, b) => a.d - b.d);
+    } else wanted = want(pos);
     const keep = new Set(wanted.map((w) => w.tile));
     for (const [k, t] of tiles) {
       if (keep.has(k)) continue;

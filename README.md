@@ -81,6 +81,13 @@ Map data © OpenStreetMap contributors (ODbL); elevation from the AWS Terrain Ti
 6. Tap **Start** on the phone (on iPhone, tap **Allow** for motion access)
    and hold the phone sideways.
 
+## Two players (split screen)
+
+Main menu > **2 Players** shows a second QR code: player 2 scans it with their own phone. Pick both planes, then
+**Free Flight** or **Race** on player 1's phone. The screen splits down the middle (player 1 left, player 2 right).
+In a race you both race 3 rivals; a crash sends just that player back to their last ring. In Free Flight a crash puts
+you back on the strip, and you can crash into each other. Split screen results aren't saved.
+
 ## Play online (Render)
 
 The repo is ready for [Render](https://render.com): sign in with GitHub, choose **New > Web Service**
@@ -88,7 +95,7 @@ The repo is ready for [Render](https://render.com): sign in with GitHub, choose 
 start command `npm start`. Render gives the game an HTTPS address; open it on any big screen and scan its QR code.
 
 - Every big screen gets its own 4-letter room code (in its QR code), so many people can play at once.
-- Only one phone can fly each screen. If that phone drops out it gets 20 seconds to come back before another phone can join.
+- Only one phone can fly each screen (two in split screen, one per player). If a phone drops out it gets 20 seconds to come back before another phone can take its place.
 - On the free plan the server sleeps after about 15 minutes with no visitors, and the next visitor waits about a minute.
 - Records and ghosts are saved in each big screen's browser.
 

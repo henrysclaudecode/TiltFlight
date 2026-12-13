@@ -85,7 +85,7 @@ const SKY = HAZE.clone(); // the fog fades into the hazy horizon (horizon.js dra
 scene.background = SKY;
 scene.fog = new THREE.Fog(SKY, 500, 2600);
 
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 5000);
+let camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.5, 5000); // player 1's (split screen swaps in player 2's: use())
 camera.position.set(0, 300, 1900);
 
 // Late-morning sun from the south-east, soft blue sky light, warm light bounced off the stone.
@@ -116,9 +116,8 @@ function updateSun() {
 }
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  try { layoutViews(true); } catch (_) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); } // before the split-screen setup has run
 });
 
 // Paris: streamed in tiles around the camera (paris-scene.js).
@@ -350,7 +349,7 @@ function setModel(holder, id, make) {
   holder.userData.seeThrough = undefined;
 }
 
-const plane = planeHolder();
+let plane = planeHolder();
 setModel(plane, 'classic', () => buildModel('classic'));
 
 // See-through: a respawned plane can't bump or be bumped for a moment.
@@ -434,7 +433,7 @@ function clearDebris() {
 // ---------------------------------------------------------------------------
 // Flight state
 // ---------------------------------------------------------------------------
-const flight = {
+let flight = {
   pos: new THREE.Vector3(),
   vel: new THREE.Vector3(),
   push: new THREE.Vector3(),   // shove from a bump (race)
@@ -451,7 +450,11 @@ const flight = {
   notice: null,
 };
 
-const input = { roll: 0, pitch: 0, boost: false, throttle: 0, look: false };
+let input = { roll: 0, pitch: 0, boost: false, throttle: 0, look: false };
+// Split screen (2 players, Race and Free Flight): see the 'Split screen' section. cur = the player the
+// globals above (flight, input, plane, camera, hud...) belong to right now.
+let twoP = false;
+let cur = null;
 // Free Flight throttle (phone slider): from the plane's cruise to 1.9x it (Classic 50-95 m/s);
 // boost stays the plane's boost ratio above it (Classic 70%, Stealth 85%, Fatso 55%).
 const THROTTLE_TOP = 1.9;
@@ -472,7 +475,7 @@ function usePlane() {
   sendPlane();
 }
 const planeName = (id) => (PLANES[id] || PLANES.classic).name;
-const prevPos = new THREE.Vector3();
+let prevPos = new THREE.Vector3();
 
 function resetFlight(spawn = PARIS_SPAWN) {
   flight.pos.set(spawn.x, spawn.y, spawn.z);
@@ -494,7 +497,7 @@ function resetFlight(spawn = PARIS_SPAWN) {
   input.roll = input.pitch = 0;
   input.boost = false;
   plane.visible = true;
-  clearDebris();
+  if (!twoP) clearDebris(); // split screen: the other player's crash may still be falling
   syncPlane();
   placeChaseCamera(true);
 }
@@ -550,7 +553,7 @@ function stepFlight(dt) {
   if (flight.trick) stepTrick(dt, ceiling);
   else stepPlane(flight, { roll: rollTarget, pitch: pitchTarget, assisted: rollAssisted, boost: input.boost, cruise: free ? cruise : 0, boostSpeed: free ? cruise * (P.boost / P.cruise) : 0 }, dt, ceiling);
   if (onCourse()) checkRing(prevPos, flight.pos);
-  if (state !== 'flight') return; // finished through the gate
+  if (state !== 'flight' || (cur && cur.finished)) return; // finished through the gate
 
   flight.time += dt;
 
@@ -579,9 +582,10 @@ const TOUCH_BANK = 15 * DEG;
 const gearY = (P = flight.plane) => 1.6 * (P.radius / 3.2) + 0.25; // wheels on the lawn, clear of the crash test's ground
 const liftSpeed = (P = flight.plane) => P.cruise * LIFT_OFF;
 
-function runwayStart() {
+function runwayStart(d = 0) { // d: metres across the strip (split screen: the players side by side)
   const sp = runway.spawn;
-  return { x: sp.x, y: parisWorld.terrainAt(sp.x, sp.z) + gearY(), z: sp.z, yaw: sp.yaw };
+  const q = runway.local(sp.x, sp.z); const at = runway.at(q.s, q.d + d);
+  return { x: at.x, y: parisWorld.terrainAt(at.x, at.z) + gearY(), z: at.z, yaw: sp.yaw };
 }
 
 function stepGround(dt, pitchTarget) {
@@ -620,6 +624,12 @@ function stepGround(dt, pitchTarget) {
   flight.pos.y = parisWorld.terrainAt(flight.pos.x, flight.pos.z) + gearY();
   if (hits(flight.pos, P.radius, P.smash ? SMASH : null)) {
     if (P.invincible) { bounce(flight, prevPos, hits); flight.pos.y = parisWorld.terrainAt(flight.pos.x, flight.pos.z) + gearY(); flight.push.set(0, 0, 0); audio.thud(); } else { crash(); return; }
+  }
+  if (flight.ground === 'landed' && flight.speed < 0.5 && twoP) { // split screen: no end; boost to go again
+    if (!flight.landed) { flight.landed = true; landGuide = false; audio.finish(); }
+    flight.notice = { text: 'Landed! Hold BOOST to take off again', info: true };
+    if (input.boost) { flight.ground = 'roll'; flight.landed = false; }
+    return;
   }
   if (flight.ground === 'landed' && flight.speed < 0.5) { // stopped: the flight counts
     flight.landed = true;
@@ -712,6 +722,7 @@ const DODGE_TIME = 0.8;
 const DODGE_COOL = 1;
 function startTrick(kind, dir = 1) {
   if (state !== 'flight' || gameMode !== 'free' || !flight.plane.tricks || flight.trick || flight.ground) return;
+  if (twoP && !cur.flying()) return;
   if (kind === 'roll' && flight.time < (flight.dodgeReady || 0)) return;
   const fwd = forwardVector(flight.yaw, 0, new THREE.Vector3());
   const side = new THREE.Vector3(-fwd.z, 0, fwd.x); // to the right
@@ -763,10 +774,10 @@ function syncPlane() {
 // Camera
 // ---------------------------------------------------------------------------
 const camTarget = new THREE.Vector3();
-const camLook = new THREE.Vector3();
+let camLook = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
-const camCarry = new THREE.Vector3(); // sideways dodge-roll slide, applied to the camera 1:1
+let camCarry = new THREE.Vector3(); // sideways dodge-roll slide, applied to the camera 1:1
 
 function placeChaseCamera(snap, dt = 0.016) {
   const k = flight.trick;
@@ -960,7 +971,7 @@ function checkRing(a, b) {
 
 // Rewind target: the last ring passed (or the start), pointing along the course.
 function rewindPoint() {
-  if (ringIndex === 0) return race ? gridSpot(course, race.you.slot) : course.spawn;
+  if (ringIndex === 0) return race ? gridSpot(course, me().slot) : course.spawn;
   const r = course.rings[ringIndex - 1];
   const t = course.path.tangentAt(r.s);
   return { x: r.pos.x, y: r.pos.y, z: r.pos.z, yaw: Math.atan2(-t.x, -t.z) };
@@ -1074,12 +1085,13 @@ let overIndex = 0;
 let countdownTimer = null;
 let crashTimer = null;
 
-const panels = ['ui-title', 'ui-menu', 'ui-free', 'ui-courses', 'ui-records', 'ui-center', 'ui-over', 'ui-paused'];
+const panels = ['ui-title', 'ui-menu', 'ui-twop', 'ui-free', 'ui-courses', 'ui-records', 'ui-center', 'ui-over', 'ui-paused'];
 const RUN_VIEW_STATES = ['countdown', 'flight', 'crashing', 'rewinding'];
 
 function controllerMode(s) {
   switch (s) {
-    case 'menu': case 'free': case 'courses': case 'records': case 'over': return 'menu';
+    case 'menu': case 'twop': case 'free': case 'courses': case 'records': case 'over': return 'menu';
+    case 'center': return twoP && P1.centered ? 'wait' : 'center';
     case 'center': return 'center';
     case 'countdown': case 'crashing': case 'rewinding': return 'wait';
     case 'flight': return onCourse() ? 'trial' : 'flight'; // races use the trial controls (Rewind)
@@ -1088,10 +1100,12 @@ function controllerMode(s) {
 }
 
 function setState(next) {
+  if (next === 'menu' && twoP) next = 'twop'; // split screen: its lobby is the main menu
   state = next;
+  if (next === 'center' && twoP) { P1.centered = false; P2.centered = false; }
   if (next === 'center') sendPlane();
   const visible = {
-    title: 'ui-title', menu: 'ui-menu', free: 'ui-free', courses: 'ui-courses', records: 'ui-records',
+    title: 'ui-title', menu: 'ui-menu', twop: 'ui-twop', free: 'ui-free', courses: 'ui-courses', records: 'ui-records',
     center: 'ui-center', over: 'ui-over', paused: 'ui-paused',
   }[next];
   panels.forEach((id) => $(id).classList.toggle('hidden', id !== visible));
@@ -1099,11 +1113,13 @@ function setState(next) {
   $('hud').classList.toggle('hidden', !hudOn);
   $('hud').classList.toggle('trial', onCourse());
   $('hud').classList.toggle('race', gameMode === 'race');
+  hud2Root.className = `${$('hud').className} hud2`;
   if (next !== 'countdown' && next !== 'rewinding') $('ui-countdown').classList.add('hidden');
 
-  audio.music(['title', 'menu', 'free', 'courses', 'records', 'over', 'center'].includes(next) && !(next === 'center' && resumeAfterCenter));
+  audio.music(['title', 'menu', 'twop', 'free', 'courses', 'records', 'over', 'center'].includes(next) && !(next === 'center' && resumeAfterCenter));
   audio.pause(next === 'paused');
   if (next === 'menu') renderMenu();
+  if (next === 'twop') renderTwoP();
   if (next === 'courses') renderCourses();
   if (next === 'free') renderFree();
   if (next === 'records') renderRecords();
@@ -1112,8 +1128,9 @@ function setState(next) {
     $('center-course').textContent = gameMode === 'race' ? `Race · ${course.name} · ${RIVAL_SKILLS[rivalSkill].label} rivals`
       : (gameMode === 'trial' ? `${course.name} · ${course.difficulty}` : 'Free Flight');
     $('center-resume-note').textContent = resumeAfterCenter ? 'Your run is paused and will continue after the countdown.' : '';
+    if (twoP) centerNote2P();
   }
-  if (['menu', 'free', 'records', 'title'].includes(next) || (next === 'courses' && !coursesForRace)) {
+  if (['menu', 'twop', 'free', 'records', 'title'].includes(next) || (next === 'courses' && !coursesForRace)) {
     gameMode = 'free';
     course = null;
     endRace();
@@ -1126,10 +1143,12 @@ function setState(next) {
 function sendMode() {
   const mode = controllerMode(state);
   if (controllerConnected && mode) socket.emit('mode', mode);
+  sendMode2();
 }
 // The phone needs the plane for its throttle label (mph) and, for Stealth, the trick pad (Free Flight only).
 function sendPlane() {
-  if (controllerConnected) socket.emit('plane', { cruise: Math.round(flight.plane.cruise * MPH), top: THROTTLE_TOP, tricks: !!flight.plane.tricks && gameMode === 'free' });
+  if (controllerConnected) socket.emit('plane', { cruise: Math.round(P1.flight.plane.cruise * MPH), top: THROTTLE_TOP, tricks: !!P1.flight.plane.tricks && gameMode === 'free' });
+  sendPlane2();
 }
 
 function bestTrial(id) {
@@ -1153,7 +1172,8 @@ let coursesForRace = false;
 function renderCourses() {
   $('courses-title').textContent = coursesForRace ? 'Race' : 'Time Trial';
   $('courses-help').textContent = coursesForRace
-    ? 'Beat 3 rivals through every ring to the gold gate. One lap. Bumping is allowed.'
+    ? (twoP ? 'Race each other and 3 rivals through every ring to the gold gate. One lap. Bumping is allowed.'
+      : 'Beat 3 rivals through every ring to the gold gate. One lap. Bumping is allowed.')
     : 'Fly through every ring in order, then the gold gate. One lap.';
   const list = $('course-options');
   list.innerHTML = '';
@@ -1227,6 +1247,7 @@ function renderRecords() {
 let lastRun = { time: 0, crashed: false, finished: false, best: false, rewinds: 0 };
 function renderOver() {
   if (gameMode === 'race') { renderRaceOver(); return; }
+  if (lastRun.twoP) { renderFreeOver2P(); return; }
   const trial = gameMode === 'trial';
   let title = lastRun.crashed ? 'Crashed!' : 'Run ended';
   if (lastRun.finished) title = trial ? 'Finished!' : 'Landed!';
@@ -1266,9 +1287,9 @@ function renderOver() {
 // the background, and their times fill in here as they finish.
 function raceBoardRows() {
   return standings(race).map((e, i) => {
-    const p = e.isPlayer ? flight.plane : e.p.plane;
-    const name = `${e.isPlayer ? 'You' : e.ps.name}${p && p.id !== 'classic' ? ` <small>· ${p.name}</small>` : ''}`;
-    const color = e.isPlayer ? '#ff7a1a' : `#${e.ps.body.toString(16).padStart(6, '0')}`;
+    const p = e.p.plane;
+    const name = `${e.isPlayer ? (twoP ? `Player ${e.n}` : 'You') : e.ps.name}${p && p.id !== 'classic' ? ` <small>· ${p.name}</small>` : ''}`;
+    const color = e.isPlayer ? (e.n === 2 ? P2_COLOR_CSS : '#ff7a1a') : `#${e.ps.body.toString(16).padStart(6, '0')}`;
     let time = e.finish != null ? formatTime(e.finish) : (race.timeUp ? 'DNF' : 'racing…');
     if (e.isPlayer && e.finish == null) time = 'DNF';
     return `<li class="${e.isPlayer ? 'you' : 'rival'}"><span class="rank">${i + 1}.</span>`
@@ -1277,6 +1298,7 @@ function raceBoardRows() {
   }).join('');
 }
 function renderRaceOver() {
+  if (lastRun.twoP) { renderRaceOver2P(); return; }
   const done = lastRun.finished;
   $('over-title').textContent = done ? `${ordinal(lastRun.place)} place!` : (lastRun.timeUp ? 'Time\'s up!' : 'Race ended');
   $('over-course').textContent = `${course.name} · ${RIVAL_SKILLS[race.skillId].label} rivals`;
@@ -1325,12 +1347,17 @@ function youForBots() {
   return {
     pos: flight.pos, vel: flight.vel, yaw: flight.yaw, pitch: flight.pitch, speed: flight.speed, plane: flight.plane,
     boosting: flight.boosting, top: flight.boosting || input.throttle >= 0.98, ground: flight.ground,
-    alive: state === 'flight' && plane.visible, landGuide, landed: flight.landed,
+    alive: state === 'flight' && plane.visible && (!twoP || cur.flying()), landGuide, landed: flight.landed,
   };
 }
 function runFreeBots(dt) {
-  stepFreeBots(freeBots, dt, youForBots());
+  if (twoP) { use(P2); const y2 = youForBots(); use(P1); stepFreeBots(freeBots, dt, youForBots(), [y2]); } else stepFreeBots(freeBots, dt, youForBots());
   for (const e of freeBots.events) {
+    if (twoP && (e.type === 'youCrash' || e.type === 'youBump')) { // whose plane it was
+      use(e.who === 1 ? P2 : P1);
+      try { if (e.type === 'youCrash') { flight.notice = null; crash(); } else { flight.push.x += e.push.x; flight.push.y += e.push.y; flight.push.z += e.push.z; flight.speed *= 0.85; audio.thud(); } } finally { use(P1); }
+      continue;
+    }
     const near = (q) => camera.position.distanceTo(tmp.set(q.x, q.y, q.z)) < 1200;
     if (e.type === 'crash' && near(e.pos)) {
       explode(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), new THREE.Vector3(e.vel.x, e.vel.y, e.vel.z), [e.bot.body, e.bot.wing, 0x1d2330], false);
@@ -1365,6 +1392,7 @@ function syncFreeBots(dt) {
 }
 
 function startCentering(resume) {
+  if (twoP && !p2Connected && !resume) { setState('twop'); return; } // player 2 has to be there
   resumeAfterCenter = resume;
   if (!resume) {
     ringIndex = 0;
@@ -1375,20 +1403,22 @@ function startCentering(resume) {
     rec = gameMode === 'trial' ? { t: 0, f: [], rings: [] } : null;
     endRace();
     if (gameMode === 'race') {
-      const slot = Math.floor(Math.random() * 4); // random grid spot
+      const slot = twoP ? 0 : Math.floor(Math.random() * 4); // random grid spot (split screen: the front row, side by side)
       resetFlight(gridSpot(course, slot));
-      race = createRace(course, rivalSkill, { hits, ceiling: PARIS_CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight });
+      race = createRace(course, rivalSkill, { hits, ceiling: PARIS_CEILING, seed: (Math.random() * 1e9) | 0, playerSlot: slot, player: flight,
+        player2: twoP ? P2.flight : null, playerSlot2: 1 });
       race.bots.forEach((b, i) => { const id = b.p.plane.id; setModel(rivalPlanes[i], id, () => buildModel(id, RIVALS[i].body, RIVALS[i].wing)); });
       syncRivals();
     } else if (gameMode === 'trial') {
       resetFlight(course.spawn);
     } else {
-      resetFlight(runwayStart()); // Free Flight starts on the ground at the Champ de Mars
+      resetFlight(runwayStart(twoP ? -12 : 0)); // Free Flight starts on the ground at the Champ de Mars
       flight.ground = 'roll';
       flight.speed = 0;
       landGuide = false;
       if (botsOn) freeBots = createFreeBots({ hits, ceiling: PARIS_CEILING, runway, meta: PARIS, terrainAt: parisWorld.terrainAt, seed: (Math.random() * 1e9) | 0 });
     }
+    setup2P();
     showRings();
     parisWorld.preload(new THREE.Vector3(flight.pos.x, 0, flight.pos.z)); // stream the start area in first
   }
@@ -1419,7 +1449,8 @@ function endRace() {
   hideBots();
   parisWorld.resetTrees(); // trees Fatso knocked down stand again
   rivalPlanes.forEach((g) => { g.visible = false; });
-  setSeeThrough(plane, false);
+  setSeeThrough(P1.plane, false);
+  setSeeThrough(P2.plane, false);
 }
 
 // 3-2-1-GO. `kind` is 'countdown' (start / resume) or 'rewinding'.
@@ -1438,8 +1469,10 @@ function startCountdown(kind = 'countdown') {
     if (steps[i] === 'GO!') {
       resumeAfterCenter = false;
       if (race) {
-        race.you.active = true;
-        if (race.t > 0) race.you.protUntil = race.t + PROTECT_TIME; // see-through after a respawn
+        for (const e of race.players) {
+          e.active = true;
+          if (race.t > 0) e.protUntil = race.t + PROTECT_TIME; // see-through after a respawn
+        }
       }
       setState('flight');
       el.classList.remove('hidden');
@@ -1454,6 +1487,7 @@ function startCountdown(kind = 'countdown') {
 
 // Back to the last ring passed. The clock keeps running; boost is unchanged.
 function rewind() {
+  if (twoP) { audio.rewind(); respawn2P(cur); return; }
   const p = rewindPoint();
   const boost = flight.boost;
   const locked = flight.boostLocked;
@@ -1470,6 +1504,12 @@ function rewind() {
 }
 
 function endRun(crashed) {
+  if (twoP) { // split screen: nothing is saved
+    lastRun = { twoP: true, time: P1.flight.time, crashed, finished: !!(race && race.players.some((e) => e.finish != null)),
+      takedowns: freeBots ? [0, 1].map((i) => (freeBots.takedownsBy || [])[i] || 0) : null };
+    overIndex = 0;
+    return;
+  }
   if (gameMode === 'race') {
     lastRun = { time: flight.time, crashed, finished: false, best: null, place: 0 };
   } else if (gameMode === 'trial') {
@@ -1501,6 +1541,7 @@ function finishTrial() {
 
 function finishRace() {
   audio.finish();
+  if (twoP) { me().finish = race.t; cur.finished = true; plane.visible = false; return; } // the race ends when both are in
   race.you.finish = race.t;
   const place = standings(race).indexOf(race.you) + 1;
   const best = saveRaceResult(course.id, race.skillId, place, flight.time);
@@ -1515,6 +1556,12 @@ function crash() {
   explode(flight.pos.clone(), flight.vel.clone(), flight.plane.id === 'stealth' ? [0x2b2e33, 0x23262a, 0xffffff, 0xffc04d] : null);
   plane.visible = false;
   audio.crash();
+  if (twoP) { // split screen: only this player is out, for a moment
+    if (race) me().active = false;
+    flight.trick = null;
+    cur.down = race ? CRASH_SHOW : 2;
+    return;
+  }
   if (gameMode === 'race') {
     // Races go on: back to the last ring after a short look at the crash.
     race.you.active = false;
@@ -1552,6 +1599,7 @@ function onButton(name) {
         if (current === 'trial') { coursesForRace = false; courseIndex = 0; setState('courses'); }
         if (current === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
         if (current === 'records') { recRow = 0; setState('records'); }
+        if (current === 'twop') { twoP = true; twopIndex = 0; setState('twop'); }
         if (current === 'sensitivity') changeSensitivity(1);
         if (current === 'plane') changePlane(1);
         return;
@@ -1593,7 +1641,9 @@ function onButton(name) {
       renderRecords();
       break;
     }
+    case 'twop': onLobbyButton(name); break;
     case 'center':
+      if (name === 'ok' && twoP) { P1.centered = true; tryStart2P(); break; }
       if (name === 'ok') startCountdown();
       break;
     case 'flight':
@@ -1601,7 +1651,7 @@ function onButton(name) {
         endRun(false);
         setState('over');
       }
-      if (name === 'rewind' && onCourse()) rewind();
+      if (name === 'rewind' && onCourse() && (!twoP || P1.flying())) rewind();
       if (name === 'land' && gameMode === 'free' && !flight.ground) { landGuide = !landGuide; audio.ui('select'); }
       if (name === 'trick-loop') startTrick('loop');
       if (name === 'trick-left' || name === 'trick-right') startTrick('roll', name === 'trick-left' ? -1 : 1);
@@ -1670,12 +1720,12 @@ function onControllerStatus(connected) {
 // ---------------------------------------------------------------------------
 // HUD: time, speed, altitude, boost; in a trial also rings, arrow and minimap
 // ---------------------------------------------------------------------------
-const hud = {
-  time: $('hud-time'), speed: $('hud-speed'), alt: $('hud-alt'), boost: $('boost-fill'), notice: $('hud-notice'),
+let hud = {
+  root: $('hud'), time: $('hud-time'), speed: $('hud-speed'), alt: $('hud-alt'), boost: $('boost-fill'), notice: $('hud-notice'),
   rings: $('hud-rings'), ringsBox: $('hud-rings-box'), arrow: $('ring-arrow'), map: $('minimap'),
   place: $('hud-place'), placeBox: $('hud-place-box'),
 };
-const mapCtx = hud.map.getContext('2d');
+let mapCtx = hud.map.getContext('2d');
 
 let gapTimer = null;
 function showGap(diff) {
@@ -1707,7 +1757,7 @@ function updateHud() {
     hud.notice.classList.toggle('info', !!n.info);
   }
   if (race) {
-    const place = standings(race).indexOf(race.you) + 1;
+    const place = standings(race).indexOf(me()) + 1;
     if (hud.place.dataset.place !== String(place)) {
       hud.place.dataset.place = String(place);
       hud.place.textContent = ordinal(place);
@@ -1732,8 +1782,8 @@ function updateHud() {
       ? `Land on the strip · Slowest ${ok(slow)} · Boost off ${ok(!flight.boosting)} · Wings level ${ok(Math.abs(flight.roll) < TOUCH_BANK)}`
       : `Landing strip ${(dist * 0.000621371).toFixed(1)} mi · fly to the orange marker`;
     pointArrow(T);
-  } else if (freeBots && freeBots.threat && state === 'flight') { // a hunter or bully is after you
-    const b = freeBots.threat;
+  } else if (botThreat() && state === 'flight') { // a hunter or bully is after you
+    const b = botThreat();
     hud.notice.classList.remove('hidden', 'info');
     hud.notice.textContent = `${PERSONALITIES[b.kind].label} on your tail!`;
     pointArrow(b.p.pos);
@@ -1741,7 +1791,7 @@ function updateHud() {
   if (input.look && state === 'flight' && hud.notice.classList.contains('hidden')) {
     hud.notice.classList.remove('hidden'); hud.notice.classList.add('info'); hud.notice.textContent = 'Looking back';
   }
-  hud.arrow.classList.toggle('threat', !guiding && !!(freeBots && freeBots.threat));
+  hud.arrow.classList.toggle('threat', !guiding && !!botThreat());
   if (onCourse() && course) {
     const total = course.rings.length;
     hud.rings.textContent = `${Math.min(ringIndex + 1, total)} / ${total}`;
@@ -1768,8 +1818,8 @@ function pointArrow(target) {
   // Push the point out to an ellipse just inside the screen edge.
   const ex = Math.cos(ang) * 0.86;
   const ey = Math.sin(ang) * 0.8;
-  const sx = (ex * 0.5 + 0.5) * window.innerWidth;
-  const sy = (-ey * 0.5 + 0.5) * window.innerHeight;
+  const sx = (ex * 0.5 + 0.5) * (hud.root.clientWidth || window.innerWidth); // split screen: this player's half
+  const sy = (-ey * 0.5 + 0.5) * (hud.root.clientHeight || window.innerHeight);
   hud.arrow.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%) rotate(${-ang}rad)`;
 }
 
@@ -1855,8 +1905,10 @@ function syncRivals() {
     g.rotation.set(b.p.pitch, b.p.yaw, -b.p.roll);
     setSeeThrough(g, b.status === 'wait' || race.t < b.protUntil);
   });
-  const youClear = state === 'rewinding' || (race.you.active && race.t < race.you.protUntil);
-  setSeeThrough(plane, youClear);
+  for (const p of players()) {
+    const e = raceEntry(p);
+    setSeeThrough(p.plane, (p === P1 && state === 'rewinding') || p.wait > 0 || (e.active && race.t < e.protUntil));
+  }
 }
 
 function runRace(dt) {
@@ -1875,6 +1927,340 @@ function runRace(dt) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Split screen: two phones, the screen cut down the middle (Race and Free Flight).
+// Each player has its own flight state, controls, plane, camera and HUD; use(p) swaps them into the
+// globals (flight, input, plane, camera, hud, ringIndex...) so all the one-player code runs for either.
+// The game state (menus, center, countdown, flight, over) is shared; a crash, respawn or finish is
+// per player (p.down / p.wait / p.finished). Player 1's phone runs the menus. Nothing is saved.
+// ---------------------------------------------------------------------------
+const P2_COLOR = 0x1fb5c8; // player 2's plane (player 1 keeps the orange one)
+const P2_COLOR_CSS = '#1fb5c8';
+const P2_PLANE_KEY = 'tiltflight.plane2.v1';
+const SPLIT_STATES = ['center', 'countdown', 'flight', 'crashing', 'rewinding', 'paused'];
+const SPLIT_VIEW = { view: 3400, trees: 2000, detail: GRAPHICS.detail, fog: [900, 3200] }; // shorter view, same close-up detail
+let p2Connected = false;
+let twopIndex = 0;
+let p2PlaneId = (() => { try { const v = localStorage.getItem(P2_PLANE_KEY); return PLANES[v] ? v : 'stealth'; } catch (_) { return 'stealth'; } })();
+
+function makePlayer(n, f) {
+  return {
+    n, ...f, ringIndex: 0, landGuide: false, rewinds: 0, lookBack: undefined, prevCam: undefined,
+    down: null, wait: 0, finished: false, centered: false, lost: false,
+    flying() { return this.down == null && !(this.wait > 0) && !this.finished && !this.lost; },
+  };
+}
+// Player 2's HUD: a copy of player 1's (the copy comes after it, so $('hud-...') still finds player 1's)
+const hud2Root = $('hud').cloneNode(true);
+hud2Root.classList.add('hud2');
+$('hud').after(hud2Root);
+const h2 = (id) => hud2Root.querySelector(`#${id}`);
+[$('hud'), hud2Root].forEach((root, i) => {
+  const tag = document.createElement('div');
+  tag.className = `hud-player p${i + 1}`;
+  tag.textContent = `Player ${i + 1}`;
+  root.appendChild(tag);
+});
+const P1 = makePlayer(1, { flight, input, plane, camera, camLook, camCarry, prevPos, hud, mapCtx });
+const P2 = (() => {
+  const f = {
+    flight: {
+      pos: new THREE.Vector3(), vel: new THREE.Vector3(), push: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0,
+      speed: CRUISE_SPEED, plane: PLANES[p2PlaneId], ground: null, landed: false, trick: null,
+      boost: 1, boostLocked: false, boosting: false, time: 0, notice: null,
+    },
+    input: { roll: 0, pitch: 0, boost: false, throttle: 0, look: false },
+    plane: planeHolder(),
+    camera: new THREE.PerspectiveCamera(65, window.innerWidth / 2 / window.innerHeight, 0.5, 9000),
+    camLook: new THREE.Vector3(), camCarry: new THREE.Vector3(), prevPos: new THREE.Vector3(),
+    hud: {
+      root: hud2Root, time: h2('hud-time'), speed: h2('hud-speed'), alt: h2('hud-alt'), boost: h2('boost-fill'), notice: h2('hud-notice'),
+      rings: h2('hud-rings'), ringsBox: h2('hud-rings-box'), arrow: h2('ring-arrow'), map: h2('minimap'),
+      place: h2('hud-place'), placeBox: h2('hud-place-box'),
+    },
+  };
+  f.mapCtx = f.hud.map.getContext('2d');
+  return makePlayer(2, f);
+})();
+P2.plane.visible = false;
+cur = P1;
+const p2Model = (id) => () => buildModel(id, P2_COLOR, 0xf2f2ee);
+setModel(P2.plane, p2PlaneId, p2Model(p2PlaneId));
+const players = () => (twoP ? [P1, P2] : [P1]);
+const raceEntry = (p) => (race ? (p === P2 ? race.players[1] : race.you) : null);
+const me = () => raceEntry(cur);
+const botThreat = () => (!freeBots ? null : (twoP ? (freeBots.threats || [])[cur.n - 1] : freeBots.threat));
+
+// Swap a player's state into the globals the game code uses.
+function use(p) {
+  if (cur === p) return;
+  cur.ringIndex = ringIndex; cur.landGuide = landGuide; cur.rewinds = rewinds;
+  cur.lookBack = placeChaseCamera.lookBack; cur.prevCam = placeChaseCamera.prev;
+  cur = p;
+  ({ flight, input, plane, camera, camLook, camCarry, prevPos, hud, mapCtx } = p);
+  ringIndex = p.ringIndex; landGuide = p.landGuide; rewinds = p.rewinds;
+  placeChaseCamera.lookBack = p.lookBack; placeChaseCamera.prev = p.prevCam;
+}
+
+function changePlane2(step) {
+  const i = PLANE_ORDER.indexOf(p2PlaneId);
+  p2PlaneId = PLANE_ORDER[(i + step + PLANE_ORDER.length) % PLANE_ORDER.length];
+  try { localStorage.setItem(P2_PLANE_KEY, p2PlaneId); } catch (_) { /* storage blocked */ }
+  P2.flight.plane = PLANES[p2PlaneId];
+  setModel(P2.plane, p2PlaneId, p2Model(p2PlaneId));
+  sendPlane2();
+}
+
+// The lobby (main menu > 2 Players): player 2's QR code, both planes, then Free Flight or Race.
+function renderTwoP() {
+  $('twop-plane1').textContent = planeName(planeId);
+  $('twop-plane2').textContent = planeName(p2PlaneId);
+  $('twop-status').textContent = p2Connected ? 'Player 2 is connected' : 'Waiting for Player 2 to scan the code…';
+  $('twop-status').classList.toggle('ok', p2Connected);
+  $('twop-qr-row').classList.toggle('joined', p2Connected);
+  [...$('twop-options').children].forEach((li) => li.classList.toggle('disabled', !p2Connected && (li.dataset.action === 'free' || li.dataset.action === 'race')));
+  highlight('twop-options', twopIndex);
+}
+function onLobbyButton(name) {
+  const items = $('twop-options').children;
+  const action = items[twopIndex].dataset.action;
+  if ((action === 'plane1' || action === 'plane2') && (name === 'left' || name === 'right' || name === 'ok')) {
+    const step = name === 'left' ? -1 : 1;
+    if (action === 'plane1') changePlane(step); else changePlane2(step);
+    renderTwoP();
+    return;
+  }
+  if (name === 'ok') {
+    if (action === 'back') { twoP = false; P2.plane.visible = false; menuIndex = 0; setState('menu'); return; }
+    if (!p2Connected) { $('twop-status').textContent = 'Player 2 has to scan the code first'; return; }
+    if (action === 'free') { freeIndex = 0; setState('free'); }
+    if (action === 'race') { coursesForRace = true; courseIndex = 0; setState('courses'); }
+    return;
+  }
+  twopIndex = moveIndex(name, twopIndex, items.length);
+  renderTwoP();
+}
+
+// Player 2's phone: flying screens in a split-screen run, a waiting screen otherwise.
+function controllerMode2(s) {
+  if (!twoP) return 'idle';
+  if (s === 'center') return P2.centered ? 'wait' : 'center';
+  if (s === 'countdown' || s === 'crashing' || s === 'rewinding') return 'wait';
+  if (s === 'flight') return onCourse() ? 'trial' : 'flight';
+  return 'idle';
+}
+function sendMode2() { if (p2Connected) socket.emit('mode2', controllerMode2(state)); }
+function sendPlane2() {
+  if (p2Connected) socket.emit('plane2', { cruise: Math.round(P2.flight.plane.cruise * MPH), top: THROTTLE_TOP, tricks: !!P2.flight.plane.tricks && gameMode === 'free' });
+}
+function onP2Status(connected) {
+  if (connected === p2Connected) return;
+  p2Connected = connected;
+  if (connected) { sendMode2(); sendPlane2(); }
+  if (state === 'twop') renderTwoP();
+  if (state === 'center' && twoP) centerNote2P();
+}
+function onButton2(name) {
+  if (!twoP) return;
+  if (state === 'center' && name === 'ok') { P2.centered = true; audio.ui('select'); tryStart2P(); return; }
+  if (state !== 'flight') return;
+  if (name === 'endrun') { endRun(false); setState('over'); return; }
+  use(P2);
+  try {
+    if (name === 'rewind' && onCourse() && P2.flying()) rewind();
+    if (name === 'land' && gameMode === 'free' && !flight.ground) { landGuide = !landGuide; audio.ui('select'); }
+    if (name === 'trick-loop') startTrick('loop');
+    if (name === 'trick-left' || name === 'trick-right') startTrick('roll', name === 'trick-left' ? -1 : 1);
+  } finally { use(P1); }
+}
+
+// Center: both phones press OK, then the countdown.
+function centerNote2P() {
+  const mark = (p) => (p.centered ? 'ready' : (p === P2 && !p2Connected ? 'not connected' : 'press OK'));
+  $('center-resume-note').textContent = `Player 1: ${mark(P1)} · Player 2: ${mark(P2)}`;
+}
+function tryStart2P() {
+  centerNote2P();
+  sendMode();
+  if (P1.centered && P2.centered) startCountdown();
+}
+
+// A new run: player 2 next to player 1 (startCentering has set player 1 up).
+function setup2P() {
+  P2.plane.visible = twoP;
+  if (!twoP) return;
+  for (const p of [P1, P2]) Object.assign(p, { down: null, wait: 0, finished: false, lost: false, orbit: 0 });
+  P2.flight.plane = PLANES[p2PlaneId];
+  setModel(P2.plane, p2PlaneId, p2Model(p2PlaneId));
+  use(P2);
+  try {
+    ringIndex = 0; rewinds = 0; landGuide = false;
+    if (gameMode === 'race') resetFlight(gridSpot(course, 1));
+    else { resetFlight(runwayStart(12)); flight.ground = 'roll'; flight.speed = 0; }
+  } finally { use(P1); }
+}
+
+// Back in after a crash or a rewind: the last ring (race) or the strip (Free Flight).
+function respawn2P(p) {
+  plane.visible = true;
+  const keep = { time: flight.time, boost: flight.boost, locked: flight.boostLocked };
+  if (race) {
+    resetFlight(rewindPoint());
+    me().active = false;
+    resetPlayerProgress(race, ringIndex, me());
+    p.wait = RESPAWN_WAIT;
+  } else {
+    resetFlight(runwayStart(p === P1 ? -12 : 12));
+    flight.ground = 'roll';
+    flight.speed = 0;
+    landGuide = false;
+  }
+  flight.time = keep.time; flight.boost = keep.boost; flight.boostLocked = keep.locked;
+}
+
+// One player's frame while flying (the globals are this player's).
+function stepPlayer2P(p, dt) {
+  const e = me();
+  if (p.finished) { // in: this half circles the finish gate until the other player is in too
+    p.orbit = (p.orbit || 0) + dt * 0.25;
+    const g = course.rings[course.rings.length - 1].pos;
+    camera.position.set(g.x + Math.sin(p.orbit) * 90, g.y + 35, g.z + Math.cos(p.orbit) * 90);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(g.x, g.y, g.z);
+    flight.notice = { text: `Finished ${ordinal(standings(race).indexOf(e) + 1)} · ${formatTime(e.finish)}`, info: true };
+    return;
+  }
+  if (p === P2 && !p2Connected) { // player 2's phone dropped out: wait for it (frozen)
+    if (e) e.active = false;
+    p.lost = true;
+    flight.notice = { text: 'Player 2: reconnect your phone', info: false };
+    syncPlane();
+    placeChaseCamera(false, dt);
+    return;
+  }
+  if (p.lost) { p.lost = false; p.wait = RESPAWN_WAIT; } // back: a countdown, then on
+  if (p.down != null) { // crashed: a moment to see it, then back in
+    p.down -= dt;
+    if (race) flight.time += dt; // in a race a crash costs time
+    placeChaseCamera(false, dt);
+    if (p.down <= 0) { p.down = null; respawn2P(p); }
+    return;
+  }
+  if (p.wait > 0) { // respawn countdown (race)
+    p.wait -= dt;
+    if (race) flight.time += dt;
+    flight.notice = { text: p.wait > 0 ? `Go in ${Math.ceil(p.wait)}` : 'GO!', info: true };
+    syncPlane();
+    placeChaseCamera(false, dt);
+    if (p.wait <= 0 && e) { e.active = true; e.protUntil = race.t + PROTECT_TIME; }
+    return;
+  }
+  stepFlight(dt);
+  syncPlane();
+  placeChaseCamera(false, dt);
+  if (race && !p.finished) trackPlayer(race, ringIndex, e);
+}
+
+function frame2P(dt) {
+  const running = state === 'flight';
+  for (const p of [P1, P2]) {
+    use(p);
+    try {
+      if (running) stepPlayer2P(p, dt);
+      else if (!p.finished) { syncPlane(); placeChaseCamera(state === 'center' && !resumeAfterCenter, dt); }
+    } finally { use(P1); }
+  }
+  if (running && race) {
+    runRace(dt);
+    const done = race.players.every((e) => e.finish != null);
+    if (done || race.timeUp) { endRun(false); lastRun.timeUp = !!race.timeUp && !done; setState('over'); }
+  }
+}
+
+// Split view on/off: two half-width cameras, a shorter view distance, both HUDs.
+let splitOn = false;
+function layoutViews(force = false) {
+  const split = twoP && SPLIT_STATES.includes(state);
+  if (split === splitOn && !force) return;
+  splitOn = split;
+  document.body.classList.toggle('split', split);
+  const w = window.innerWidth; const h = window.innerHeight;
+  P1.camera.aspect = split ? w / 2 / h : w / h;
+  P2.camera.aspect = w / 2 / h;
+  P1.camera.updateProjectionMatrix();
+  P2.camera.updateProjectionMatrix();
+  const g = split ? SPLIT_VIEW : GRAPHICS;
+  parisWorld.setView(g.view, g.trees, g.detail);
+  scene.fog.near = g.fog[0];
+  scene.fog.far = g.fog[1];
+}
+
+// Draw each half with its own camera (rings show that player's next ring).
+function renderSplit() {
+  const w = window.innerWidth; const h = window.innerHeight;
+  parisWorld.update([P1.camera.position, P2.camera.position]);
+  renderer.setScissorTest(true);
+  for (const p of [P1, P2]) {
+    use(p);
+    try {
+      const x = p === P1 ? 0 : Math.floor(w / 2);
+      renderer.setViewport(x, 0, Math.ceil(w / 2), h);
+      renderer.setScissor(x, 0, Math.ceil(w / 2), h);
+      if (onCourse() && course) {
+        showRings();
+        const m = course.rings[ringIndex] && ringGroups.get(course.id).meshes[ringIndex];
+        if (m) m.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.06);
+      }
+      updateSun();
+      horizon.update(camera);
+      renderer.render(scene, camera);
+    } finally { use(P1); }
+  }
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+}
+
+// Results
+function renderRaceOver2P() {
+  const [a, b] = race.players;
+  const st = standings(race);
+  const pa = st.indexOf(a) + 1; const pb = st.indexOf(b) + 1;
+  const anyIn = a.finish != null || b.finish != null;
+  const winner = !anyIn ? null : (pa < pb ? a : b);
+  $('over-title').textContent = winner ? `Player ${winner.n} wins!` : (lastRun.timeUp ? 'Time\'s up!' : 'Race ended');
+  $('over-course').textContent = `${course.name} · ${RIVAL_SKILLS[race.skillId].label} rivals · 2 players`;
+  $('over-time').textContent = winner ? formatTime(winner.finish) : '—';
+  $('over-time').classList.toggle('void', !winner);
+  $('over-note').textContent = `Player 1: ${a.finish != null ? ordinal(pa) : 'DNF'} · Player 2: ${b.finish != null ? ordinal(pb) : 'DNF'} · split screen results aren't saved`;
+  $('over-best').classList.add('hidden');
+  $('over-rewinds').textContent = '';
+  const board = $('over-board');
+  const rows = raceBoardRows();
+  board.innerHTML = rows;
+  board.dataset.rows = rows;
+  board.classList.add('race');
+  board.classList.remove('hidden');
+  const options = [['retry', 'Race again'], ['courses', 'Choose course'], ['menu', '2 Players menu']];
+  $('over-options').innerHTML = options.map(([o, t]) => `<li data-action="${o}">${t}</li>`).join('');
+  highlight('over-options', overIndex);
+}
+function renderFreeOver2P() {
+  $('over-title').textContent = 'Free Flight';
+  $('over-course').textContent = '2 players';
+  $('over-time').textContent = formatTime(lastRun.time);
+  $('over-time').classList.remove('void');
+  $('over-note').textContent = 'Split screen times aren\'t saved';
+  $('over-best').classList.add('hidden');
+  $('over-rewinds').textContent = lastRun.takedowns ? `Takedowns · Player 1: ${lastRun.takedowns[0]} · Player 2: ${lastRun.takedowns[1]}` : '';
+  const board = $('over-board');
+  board.innerHTML = '';
+  board.classList.add('hidden');
+  const options = [['again', 'Fly again'], ['menu', '2 Players menu']];
+  $('over-options').innerHTML = options.map(([o, t]) => `<li data-action="${o}">${t}</li>`).join('');
+  highlight('over-options', overIndex);
+}
+
 // ---------------------------------------------------------------------------
 // Networking
 // ---------------------------------------------------------------------------
@@ -1886,21 +2272,26 @@ socket.on('room', (info) => {
   socket.io.opts.query = { role: 'screen', room: info.code }; // reconnects ask for the same room
   try { sessionStorage.setItem(ROOM_KEY, info.code); } catch (_) { /* storage blocked */ }
   if (info.qr) { $('qr').src = info.qr; $('qr-paused').src = info.qr; }
+  if (info.qr2) $('qr2').src = info.qr2;
+  $('url2').textContent = info.url2 || '';
   $('controller-url').textContent = info.url;
   // online there's no Wi-Fi or certificate step
   document.querySelectorAll('.local-only').forEach((el) => { el.hidden = !!info.hosted; });
 });
-socket.on('controller-status', ({ connected }) => onControllerStatus(connected));
-socket.on('btn', onButton);
+socket.on('controller-status', ({ connected, connected2 }) => { onControllerStatus(connected); onP2Status(!!connected2); });
+socket.on('btn', (name) => { use(P1); onButton(name); });
+socket.on('btn2', onButton2); // split screen: player 2's phone
 socket.on('volume', setVolumes);
-socket.on('input', (data) => {
+function readInput(target, data) {
   if (!Array.isArray(data)) return;
-  input.roll = Number(data[0]) || 0;
-  input.pitch = Number(data[1]) || 0;
-  input.boost = !!data[2];
-  input.throttle = Math.min(1, Math.max(0, Number(data[3]) || 0));
-  input.look = !!data[4];
-});
+  target.roll = Number(data[0]) || 0;
+  target.pitch = Number(data[1]) || 0;
+  target.boost = !!data[2];
+  target.throttle = Math.min(1, Math.max(0, Number(data[3]) || 0));
+  target.look = !!data[4];
+}
+socket.on('input', (data) => readInput(P1.input, data));
+socket.on('input2', (data) => readInput(P2.input, data));
 socket.on('disconnect', () => onControllerStatus(false));
 
 
@@ -1933,8 +2324,12 @@ function frame() {
   requestAnimationFrame(frame); // scheduled first, so an error below can never freeze the game
   const dt = Math.min(clock.getDelta(), 0.05);
 
+  use(P1);
+  layoutViews();
   if (freeBots && ['flight', 'crashing', 'countdown', 'center'].includes(state)) runFreeBots(dt);
-  if (state === 'flight') {
+  if (twoP && SPLIT_STATES.includes(state)) {
+    frame2P(dt);
+  } else if (state === 'flight') {
     stepFlight(dt);
     syncPlane();
     placeChaseCamera(false, dt);
@@ -1972,18 +2367,25 @@ function frame() {
   // The next ring gently pulses.
   if (race) syncRivals();
   syncFreeBots(dt);
-  if (onCourse() && course && course.rings[ringIndex]) {
+  if (!splitOn && onCourse() && course && course.rings[ringIndex]) { // (split screen: per half, in renderSplit)
     const m = ringGroups.get(course.id).meshes[ringIndex];
     m.scale.setScalar(1 + Math.sin(performance.now() / 180) * 0.06);
   }
 
-  if (plane.visible && state !== 'paused') plane.userData.prop.rotation.z += dt * (flight.boosting || !flight.ground ? (flight.boosting ? 60 : 38) : 20);
-  // retractable gear (Stealth, Fatso) is down on the ground and low over the strip
-  if (plane.userData.gear && plane.userData.id !== 'classic') plane.userData.gear.visible = !!flight.ground || (gameMode === 'free' && flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z) < 30 && runway.onStrip(flight.pos.x, flight.pos.z, 120));
+  for (const p of players()) { // propellers; retractable gear (Stealth, Fatso) down on the ground and low over the strip
+    const f = p.flight; const g = p.plane;
+    if (g.visible && state !== 'paused' && g.userData.prop) g.userData.prop.rotation.z += dt * (f.boosting || !f.ground ? (f.boosting ? 60 : 38) : 20);
+    if (g.userData.gear && g.userData.id !== 'classic') g.userData.gear.visible = !!f.ground || (gameMode === 'free' && f.pos.y - parisWorld.terrainAt(f.pos.x, f.pos.z) < 30 && runway.onStrip(f.pos.x, f.pos.z, 120));
+  }
   if (race && state !== 'paused') race.bots.forEach((b, i) => { rivalPlanes[i].userData.prop.rotation.z += dt * (b.p.boosting ? 60 : 38); });
   updateDebris(dt);
-  if (RUN_VIEW_STATES.includes(state)) updateHud();
-  if (state !== 'flight') hud.arrow.classList.add('hidden');
+  for (const p of players()) {
+    use(p);
+    try {
+      if (RUN_VIEW_STATES.includes(state)) updateHud();
+      if (state !== 'flight') hud.arrow.classList.add('hidden');
+    } finally { use(P1); }
+  }
 
   const flyingNow = plane.visible && ['flight', 'countdown', 'rewinding'].includes(state) || (state === 'paused' && resumeAfterCenter);
   camera.getWorldDirection(camDir);
@@ -1991,8 +2393,10 @@ function frame() {
     flying: flyingNow, speed: state === 'flight' ? flight.speed : (gameMode === 'free' ? freeCruise() : flight.plane.cruise), cruise: flight.plane.cruise, plane: flight.plane.id,
     boosting: state === 'flight' && flight.boosting, agl: flight.pos.y - parisWorld.terrainAt(flight.pos.x, flight.pos.z),
     listener: camera.position, forward: camDir,
-    rivals: race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : nearBotEngines(),
+    rivals: (race ? race.bots.map((b, i) => ({ pos: b.p.pos, speed: b.p.speed, on: rivalPlanes[i] && rivalPlanes[i].visible && b.finish == null })) : nearBotEngines())
+      .concat(splitOn ? [{ pos: P2.flight.pos, speed: P2.flight.speed, on: P2.plane.visible }] : []), // split screen: hear player 2 (sound follows player 1)
   }, dt); } catch (e) { if (!frame.audioError) { frame.audioError = true; console.error('sound update failed', e); } } // sound never stops the game
+  if (splitOn) { renderSplit(); return; }
   parisWorld.update(camera.position);
   updateSun();
   horizon.update(camera);
@@ -2027,6 +2431,9 @@ window.__tiltFlight = {
   startTrial(id) { const c = courses.find((x) => x.id === id); if (c) startTrial(c); },
   showCourse(id) { ringGroups.forEach(({ group, meshes }, k) => { group.visible = k === id; meshes.forEach((m) => { m.visible = true; m.material.opacity = 1; }); }); }, // test: rings on view
   get phone() { return controllerConnected; },
+  // split screen (tests)
+  get split() { return { twoP, on: splitOn, p2: p2Connected, players: [P1, P2].map((p) => ({ x: Math.round(p.flight.pos.x), y: Math.round(p.flight.pos.y), z: Math.round(p.flight.pos.z), speed: Math.round(p.flight.speed), plane: p.flight.plane.id, down: p.down, wait: +(p.wait || 0).toFixed(1), finished: p.finished, visible: p.plane.visible, ground: p.flight.ground, ring: p === cur ? ringIndex : p.ringIndex, cam: Math.round(p.camera.position.distanceTo(p.flight.pos)) })) }; },
+  crash2() { use(P2); try { crash(); } finally { use(P1); } },
   get audio() { return { running: audio.running, volumes: audio.volumes, loaded: audio.loaded }; },
   get graphics() { return 'high'; },
   get input() { return { ...input }; },

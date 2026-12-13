@@ -181,27 +181,36 @@ function steer(fb, bot, tx, ty, tz, dt) {
 // Advance the bots by dt. you: { pos, vel, yaw, pitch, speed, plane, boosting, top, ground, alive, landGuide, landed }.
 // Events in fb.events: { type: 'crash', bot, pos, vel, byYou }, { type: 'youCrash', bot }, { type: 'youBump', bot, push },
 // { type: 'lock', bot } (a hunter or bully started chasing you), { type: 'bounce', bot }, { type: 'takeoff', bot }.
-export function stepFreeBots(fb, dt, you) {
+// Split screen: `more` = the other players (same shape). Each bot deals with the nearest player
+// (attacks, distance); "near" = near any player; the strip is closed while any player is on the ground.
+export function stepFreeBots(fb, dt, you, more = []) {
   fb.t += dt;
-  fb.youOnGround = !!you.ground;
-  fb.landGuide = !!you.landGuide;
+  const players = [you, ...more];
+  fb.youOnGround = players.some((y) => !!y.ground);
+  fb.landGuide = players.some((y) => !!y.landGuide);
   const S = fb.S;
-  const youNearStrip = Math.hypot(you.pos.x - fb.stripMid.x, you.pos.z - fb.stripMid.z) < 800 * S + (STRIP_TO - STRIP_FROM) / 2;
+  const nearStrip = players.map((y) => Math.hypot(y.pos.x - fb.stripMid.x, y.pos.z - fb.stripMid.z) < 800 * S + (STRIP_TO - STRIP_FROM) / 2);
+  const threats = players.map(() => null); const threatDs = players.map(() => Infinity);
   let threat = null; let threatD = Infinity;
+  const allLanded = players.some((y) => y.landed);
 
   for (const bot of fb.bots) {
     const p = bot.p;
+    let k = 0; let best = Infinity;
+    players.forEach((y, i) => { const d = Math.hypot(y.pos.x - p.pos.x, y.pos.y - p.pos.y, y.pos.z - p.pos.z) + (y.alive ? 0 : 1e6); if (d < best) { best = d; k = i; } });
+    you = players[k];
+    const youNearStrip = nearStrip[k];
     const dx = you.pos.x - p.pos.x; const dy = you.pos.y - p.pos.y; const dz = you.pos.z - p.pos.z;
     const dYou = Math.hypot(dx, dy, dz);
     const wasNear = bot.near;
-    bot.near = dYou < fb.near;
+    bot.near = players.some((y) => Math.hypot(y.pos.x - p.pos.x, y.pos.y - p.pos.y, y.pos.z - p.pos.z) < fb.near);
     if (bot.near && !wasNear && airborne(bot)) { // coming into range: never inside something
       for (let k = 0; k < 40 && fb.hits(p.pos, p.plane.radius + 2); k++) p.pos.y += 5;
     }
 
     if (bot.mode === 'crashed') {
       if (fb.t - bot.crashedAt >= 5) {
-        if (bot.held && !(fb.landGuide === false || you.landed || fb.t - bot.crashedAt > 300)) continue; // taken down on your way to land
+        if (bot.held && !(fb.landGuide === false || allLanded || fb.t - bot.crashedAt > 300)) continue; // taken down on your way to land
         bot.held = 0; bot.mode = 'queued'; fb.queue.push(bot);
       }
       continue;
@@ -218,7 +227,10 @@ export function stepFreeBots(fb, dt, you) {
       if (dYou < 200 * S && inFront) bot.lock = true; else if (dYou > 400 * S) bot.lock = false;
     }
     if (bot.lock && !prevLock && bot.K.attack === 'always') fb.events.push({ type: 'lock', bot });
-    if (bot.lock && bot.K.attack === 'always' && dYou < threatD) { threat = bot; threatD = dYou; }
+    if (bot.lock && bot.K.attack === 'always' && dYou < threatDs[k]) { threats[k] = bot; threatDs[k] = dYou; }
+    if (bot.lock && bot.K.attack === 'always' && k === 0 && dYou < threatD) { threat = bot; threatD = dYou; }
+    if (bot.lock && bot.lockOn !== k) bot.passing = false;
+    bot.lockOn = bot.lock ? k : -1;
     if (bot.lock && (bot.mode === 'approach' || bot.mode === 'final')) bot.mode = 'fly';
 
     const P = p.plane;
@@ -275,9 +287,11 @@ export function stepFreeBots(fb, dt, you) {
       }
     }
   }
-  fb.threat = threat;
+  fb.threat = threat;     // after player 1
+  fb.threats = threats;   // after each player
+  you = players[0];
 
-  collide(fb, you);
+  collide(fb, players);
   runQueue(fb, you);
 }
 
@@ -286,10 +300,10 @@ const gearY = (P) => 1.6 * (P.radius / 3.2) + 0.25;
 const airborne = (bot) => bot.mode === 'fly' || bot.mode === 'climb' || bot.mode === 'approach' || bot.mode === 'final';
 export const botVisible = (bot) => bot.mode !== 'crashed' && bot.mode !== 'queued';
 
-function crashBot(fb, bot, byYou) {
+function crashBot(fb, bot, byYou, who = 0) {
   const p = bot.p;
-  fb.events.push({ type: 'crash', bot, pos: { ...p.pos }, vel: { ...p.vel }, byYou });
-  if (byYou) fb.takedowns++;
+  fb.events.push({ type: 'crash', bot, pos: { ...p.pos }, vel: { ...p.vel }, byYou, who });
+  if (byYou) { fb.takedowns++; fb.takedownsBy = fb.takedownsBy || [0, 0]; fb.takedownsBy[who] = (fb.takedownsBy[who] || 0) + 1; }
   bot.mode = 'crashed'; bot.crashedAt = fb.t; bot.lock = false; bot.trick = null; bot.avoid = null;
   bot.held = byYou && fb.landGuide ? 1 : 0;
 }
@@ -398,11 +412,11 @@ function stepBotTrick(fb, bot, dt) {
 }
 
 // Plane against plane (near you only). See the header for who crashes.
-function collide(fb, you) {
+function collide(fb, players) {
   const list = fb.bots.filter((b) => b.near && b.mode !== 'crashed' && b.mode !== 'queued');
-  const youE = you.alive ? { you: true, p: you, plane: you.plane, top: you.top || you.boosting, ground: !!you.ground } : null;
   const ents = list.map((b) => ({ bot: b, p: b.p, plane: b.p.plane, top: b.top, ground: !airborne(b) }));
-  if (youE) ents.push(youE);
+  // players: `you` is 1, 2... (which player); in split screen the players can hit each other too
+  players.forEach((y, i) => { if (y.alive) ents.push({ you: i + 1, p: y, plane: y.plane, top: y.top || y.boosting, ground: !!y.ground }); });
   fb.pairCool = fb.pairCool || new Map();
   for (let i = 0; i < ents.length; i++) {
     for (let j = i + 1; j < ents.length; j++) {
@@ -415,7 +429,7 @@ function collide(fb, you) {
       if (Math.abs(dx) > far || Math.abs(dz) > far || Math.abs(dy) > far) continue;
       const d = Math.hypot(dx, dy, dz);
       if (d > far) continue;
-      const key = `${A.you ? 'y' : A.bot.id}-${B.you ? 'y' : B.bot.id}`;
+      const key = `${A.you ? 'y' + A.you : A.bot.id}-${B.you ? 'y' + B.you : B.bot.id}`;
       if ((fb.pairCool.get(key) || 0) > fb.t) continue;
       const ux = dx / (d || 1); const uy = dy / (d || 1); const uz = dz / (d || 1);
       const fA = nose(A.p); const fB = nose(B.p);
@@ -430,12 +444,12 @@ function collide(fb, you) {
       const canCrash = (victim, hitter) => !victim.plane.invincible || hitter.top;
       const bump = (E, sx, sy, sz) => {
         const k = 9;
-        if (E.you) fb.events.push({ type: 'youBump', bot: (E === A ? B : A).bot, push: { x: sx * k, y: sy * k + 2, z: sz * k } });
+        if (E.you) fb.events.push({ type: 'youBump', who: E.you - 1, bot: (E === A ? B : A).bot, push: { x: sx * k, y: sy * k + 2, z: sz * k } });
         else { E.p.push.x += sx * k; E.p.push.y += sy * k + 2; E.p.push.z += sz * k; E.p.speed *= 0.85; }
       };
       const crash = (V, H) => {
-        if (V.you) fb.events.push({ type: 'youCrash', bot: H.bot });
-        else crashBot(fb, V.bot, !!H.you);
+        if (V.you) fb.events.push({ type: 'youCrash', who: V.you - 1, bot: H.bot, by: H.you ? H.you - 1 : -1 });
+        else crashBot(fb, V.bot, !!H.you, H.you ? H.you - 1 : -1);
       };
       if (headOn) {
         for (const [V, H, s] of [[A, B, -1], [B, A, 1]]) {

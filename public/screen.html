@@ -69,11 +69,35 @@
         <li data-action="free">Free Flight</li>
         <li data-action="trial">Time Trial</li>
         <li data-action="race">Race</li>
+        <li data-action="twop">2 Players</li>
         <li data-action="records">Records</li>
         <li data-action="plane" class="setting">Plane <span class="setting-value"><span class="arrow">&#9664;</span><span id="menu-plane">Classic</span><span class="arrow">&#9654;</span></span></li>
         <li data-action="sensitivity" class="setting">Turn sensitivity <span class="setting-value"><span class="arrow">&#9664;</span><span id="menu-sensitivity">Medium</span><span class="arrow">&#9654;</span></span></li>
       </ul>
       <p class="help">Use the arrows and OK on your phone &middot; left/right changes a setting</p>
+    </div>
+  </section>
+
+  <!-- 2 Players (split screen): player 2's QR code, both planes, then a game -->
+  <section id="ui-twop" class="panel-screen hidden">
+    <div class="card twop-card">
+      <h2>2 Players</h2>
+      <div class="qr-row twop-qr" id="twop-qr-row">
+        <img id="qr2" class="qr" alt="QR code for player 2's phone">
+        <div>
+          <p class="twop-step">Player 2: scan this code with your phone, tap <b>Start</b> and hold it sideways.</p>
+          <p class="twop-status" id="twop-status">Waiting for Player 2 to scan the code&hellip;</p>
+          <p class="url" id="url2"></p>
+        </div>
+      </div>
+      <ul class="options" id="twop-options">
+        <li data-action="plane1" class="setting">Player 1 plane <span class="setting-value"><span class="arrow">&#9664;</span><span id="twop-plane1">Classic</span><span class="arrow">&#9654;</span></span></li>
+        <li data-action="plane2" class="setting">Player 2 plane <span class="setting-value"><span class="arrow">&#9664;</span><span id="twop-plane2">Stealth</span><span class="arrow">&#9654;</span></span></li>
+        <li data-action="free">Free Flight</li>
+        <li data-action="race">Race</li>
+        <li data-action="back">Back to 1 player</li>
+      </ul>
+      <p class="help">Player 1's phone picks the game &middot; the screen splits in two, left is Player 1</p>
     </div>
   </section>
 

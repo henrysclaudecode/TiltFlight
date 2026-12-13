@@ -26,8 +26,18 @@ For this repo: link https://github.com/henrysclaudecode/TiltFlight/archive/refs/
 ## Project
 - `npm start` runs server.js: big screen on http://localhost:3000, phone controller on https://<LAN-IP>:3443/controller?room=CODE
 - Rooms (server.js): each screen gets a 4-letter room (sent as 'room' {code, url, qr, hosted}; kept in sessionStorage so a reload keeps it).
-  ONE phone per room: the first phone's id (localStorage tiltflight.pid) owns it; others get 'busy' (retry every 5 s) while the owner is
-  connected or within OWNER_GRACE 20 s of dropping; an unknown room = 'no-room' (retry every 3 s). Rooms with no screen expire after 10 min.
+  ONE phone per seat (seat 1 = player 1; seat 2 = split-screen player 2, QR `&seat=2`, its events arrive as input2/btn2, the screen sends mode2/plane2):
+  the first phone's id (localStorage tiltflight.pid) owns a seat; others get 'busy' (retry every 5 s) while the owner is
+  connected or within OWNER_GRACE 20 s of dropping; a phone can't hold both seats; an unknown room = 'no-room' (retry every 3 s). Rooms with no screen expire after 10 min.
+- Split screen (screen.js "Split screen" section): main menu > 2 Players = lobby (player 2's QR, both planes, Free Flight / Race, Back); while twoP the
+  'menu' state redirects to the lobby. Race and Free Flight only; nothing is saved. Player objects P1/P2 (flight, input, plane, camera, camLook, camCarry,
+  prevPos, hud, mapCtx, ringIndex, landGuide...); use(p) swaps them into the globals so the one-player code runs for either (frame() always starts with use(P1)).
+  Shared game state; per player: p.down (crashed: race CRASH_SHOW, free 2 s), p.wait (race respawn countdown, at the last ring), p.finished (race: camera circles
+  the gate until both are in / time up), p.lost (player 2's phone dropped: frozen). Both phones press OK at center. Race: players in grid slots 0 and 1 + 3 rivals
+  (race.js race.players, GRID slot 4); Free Flight: side by side on the strip (runwayStart(+-12)), landing doesn't end it (boost to go again), bots deal with the
+  nearest player (stepFreeBots(fb, dt, you, [more]); events carry `who`), players can hit each other. Render: renderSplit (scissor halves, rings per player,
+  parisWorld.update([cam1, cam2])), SPLIT_VIEW = shorter view (3400) + fog, same close-up detail. HUD 2 = a clone of #hud (.hud2). Sound follows player 1.
+  Test: scratchpad-style Playwright with two phone pages (seat 2 URL from #url2); hooks __tiltFlight.split, crash2().
 - Hosted (Render, render.yaml): RENDER_EXTERNAL_URL or PUBLIC_URL set -> one HTTP server on PORT (the host adds HTTPS), QR = public URL,
   the Wi-Fi/certificate steps on the title screen are hidden (.local-only). Test locally: `PORT=3100 PUBLIC_URL=http://localhost:3100 npm start`.
 - Phone flight screen: Escape top-left, Recenter top-centre, right under the Connected status.

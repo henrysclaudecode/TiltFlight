@@ -166,6 +166,7 @@
     if (FLYING_MODES.includes(m)) show('flight');
     if (m === 'flight') requestAnimationFrame(drawThrottle);
     if (m === 'wait') $('wait-text').textContent = 'Get ready…';
+    if (m === 'idle') { show('wait'); $('wait-text').textContent = 'Player 2: Player 1 picks the game on their phone. Get ready to fly!'; }
     applyLayoutLock();
   }
 
@@ -438,6 +439,7 @@
     // The room comes from the big screen's QR code; the phone id lets this phone back in after a drop
     // while any other phone is kept out (one player per big screen).
     const room = new URLSearchParams(location.search).get('room') || '';
+    const seat = new URLSearchParams(location.search).get('seat') === '2' ? '2' : '1'; // split screen: player 2's QR code
     let pid = '';
     try { pid = localStorage.getItem('tiltflight.pid') || ''; } catch (_) { /* storage blocked */ }
     if (!pid) {
@@ -450,14 +452,16 @@
       $('wait-text').textContent = 'Scan the QR code on the big screen to play.';
       return;
     }
-    socket = io({ query: { role: 'controller', room, pid }, transports: ['websocket'] });
+    socket = io({ query: { role: 'controller', room, pid, seat }, transports: ['websocket'] });
     let blocked = false;
     const retry = (ms) => setTimeout(() => { if (!socket.connected) socket.connect(); }, ms);
-    socket.on('busy', () => { // someone else is flying this screen: keep checking in case they leave
+    socket.on('busy', (b) => { // someone else has this seat: keep checking in case they leave
       blocked = true;
       setStatus('', 'Screen in use');
       show('wait');
-      $('wait-text').textContent = 'Someone is already flying on this screen. Only one phone can play per screen.';
+      $('wait-text').textContent = b && b.same ? 'This phone is already the other player on this screen. Player 2 needs their own phone.'
+        : seat === '2' ? 'Someone is already Player 2 on this screen.'
+        : 'Someone is already flying on this screen. Only one phone can play per screen.';
       retry(5000);
     });
     socket.on('no-room', () => { // the screen isn't there (closed, or the server just restarted)

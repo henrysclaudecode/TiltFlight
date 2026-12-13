@@ -251,8 +251,8 @@ export const RIVAL_SKILLS = {
 };
 export const SKILL_ORDER = ['rookie', 'pro', 'ace'];
 
-const GRID = [{ u: 0, lat: -7 }, { u: 0, lat: 7 }, { u: -22, lat: -7 }, { u: -22, lat: 7 }];
-const GRID_FILE = [{ u: 0, lat: 0 }, { u: -20, lat: 0 }, { u: -40, lat: 0 }, { u: -60, lat: 0 }];
+const GRID = [{ u: 0, lat: -7 }, { u: 0, lat: 7 }, { u: -22, lat: -7 }, { u: -22, lat: 7 }, { u: -44, lat: 0 }]; // slot 4: split screen's 5th plane
+const GRID_FILE = [{ u: 0, lat: 0 }, { u: -20, lat: 0 }, { u: -40, lat: 0 }, { u: -60, lat: 0 }, { u: -80, lat: 0 }];
 // Start spots: two by two, or in single file where the street is too narrow for that.
 function gridOf(course, slot) {
   const cr = course.race;
@@ -290,13 +290,14 @@ export function gridSpot(course, slot) {
   return { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw };
 }
 
-// player: the player's plane state (same shape as newPlane), or null.
-export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), playerSlot = 0, player = null, planes = null }) {
+// player: the player's plane state (same shape as newPlane), or null. Split screen: player2 + playerSlot2
+// (race.players = both; race.you stays player 1).
+export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), playerSlot = 0, player = null, planes = null, player2 = null, playerSlot2 = 4 }) {
   if (hits.resetSmashed) hits.resetSmashed(); // trees Fatso knocked down in an earlier run stand again
   const cr = prepareCourse(course, hits);
   const rand = seededRandom(seed | 0);
   const skill = RIVAL_SKILLS[skillId] || RIVAL_SKILLS.pro;
-  const slots = [0, 1, 2, 3].filter((s) => s !== playerSlot);
+  const slots = [0, 1, 2, 3, 4].filter((s) => s !== playerSlot && (!player2 || s !== playerSlot2));
   const lineup = planes || rivalPlanes(course.id, skillId);
   const bots = RIVALS.map((ps, k) => {
     const p = newPlane(PLANES[lineup[k]] || PLANES.classic);
@@ -312,11 +313,13 @@ export function createRace(course, skillId, { hits, ceiling, seed = Date.now(), 
       latCur: gridOf(course, slot).lat, vertCur: 0, mistake: null, ram: null, ramCool: 3 + r() * 4,
     };
   });
-  const you = {
-    isPlayer: true, p: player || newPlane(), slot: playerSlot, u: gridOf(course, playerSlot).u, lat: gridOf(course, playerSlot).lat,
-    ri: 0, active: !!player, status: 'race', protUntil: 0, finish: null,
-  };
-  return { course, cr, skill, skillId, hits, ceiling, rand, t: 0, bots, you, events: [], lastBump: new Map() };
+  const mk = (p, slot, n) => ({
+    isPlayer: true, n, p: p || newPlane(), slot, u: gridOf(course, slot).u, lat: gridOf(course, slot).lat,
+    ri: 0, active: !!p, status: 'race', protUntil: 0, finish: null,
+  });
+  const you = mk(player, playerSlot, 1);
+  const players = player2 ? [you, mk(player2, playerSlot2, 2)] : [you];
+  return { course, cr, skill, skillId, hits, ceiling, rand, t: 0, bots, you, players, events: [], lastBump: new Map() };
 }
 
 function rewindSpot(race, e) {
@@ -406,7 +409,7 @@ function think(race, bot, dtThink) {
   let vert = bot.pickV;
 
   // Other planes: overtake round the open side, or line up a ram.
-  const others = [race.you, ...race.bots].filter((o) => o !== bot && o.status === 'race' && (o.isPlayer ? o.active : true) && o.finish == null);
+  const others = [...race.players, ...race.bots].filter((o) => o !== bot && o.status === 'race' && (o.isPlayer ? o.active : true) && o.finish == null);
   if (bot.ram && (t > bot.ram.until || bot.ram.target.status !== 'race')) { bot.ram = null; bot.ramCool = 3 + rand() * 4; }
   bot.ramCool -= dtThink;
   let overtaking = false;
@@ -539,7 +542,7 @@ function think(race, bot, dtThink) {
 // loses only a little speed; nobody crashes from the bump itself.
 function resolveBumps(race) {
   const t = race.t;
-  const ents = [race.you, ...race.bots].filter((e) => e.status === 'race' && (e.isPlayer ? e.active : true)
+  const ents = [...race.players, ...race.bots].filter((e) => e.status === 'race' && (e.isPlayer ? e.active : true)
     && e.finish == null && t >= e.protUntil);
   for (let i = 0; i < ents.length; i++) {
     for (let j = i + 1; j < ents.length; j++) {
@@ -550,7 +553,7 @@ function resolveBumps(race) {
       const dz = b.p.pos.z - a.p.pos.z;
       const d = Math.hypot(dx, dy * 1.6, dz); // planes are flat: less room up and down
       if (d >= BUMP_DIST) continue;
-      const key = a.isPlayer ? `you-${b.ps.id}` : `${a.ps.id}-${b.ps.id}`;
+      const key = `${a.isPlayer ? 'you' + a.n : a.ps.id}-${b.isPlayer ? 'you' + b.n : b.ps.id}`;
       if (t - (race.lastBump.get(key) ?? -9) < 0.35) continue;
       race.lastBump.set(key, t);
       const h = Math.hypot(dx, dz) || 1;
@@ -697,7 +700,7 @@ export function stepRace(race, dt) {
       bot.thinkIn += dtThink;
     }
     const a = { ...bot.p.pos };
-    bot.p.draft = draftSpeed(bot.p, [race.you, ...race.bots].map((o) => o.status === 'race' && (o.isPlayer ? o.active : true) && o.p));
+    bot.p.draft = draftSpeed(bot.p, [...race.players, ...race.bots].map((o) => o.status === 'race' && (o.isPlayer ? o.active : true) && o.p));
     stepPlane(bot.p, bot.ctl, dt, race.ceiling);
     const prevRing = bot.ri > 0 ? cr.ringU[bot.ri - 1] : -30;
     track(course, cr, bot, prevRing, cr.ringU[Math.min(bot.ri, total - 1)]);
@@ -725,8 +728,8 @@ export function stepRace(race, dt) {
   resolveBumps(race);
 }
 
-export function trackPlayer(race, ringIndex) {
-  const { course, cr, you } = race;
+export function trackPlayer(race, ringIndex, you = race.you) {
+  const { course, cr } = race;
   you.ri = ringIndex;
   const prevRing = ringIndex > 0 ? cr.ringU[ringIndex - 1] : -30;
   track(course, cr, you, prevRing, cr.ringU[Math.min(ringIndex, course.rings.length - 1)]);
@@ -734,15 +737,15 @@ export function trackPlayer(race, ringIndex) {
 }
 
 // The player went back to a ring (rewind or crash): keep their progress honest.
-export function resetPlayerProgress(race, ringIndex) {
-  const s = rewindSpot(race, { ri: ringIndex, slot: race.you.slot });
-  race.you.u = s.u;
-  race.you.lat = s.lat;
+export function resetPlayerProgress(race, ringIndex, you = race.you) {
+  const s = rewindSpot(race, { ri: ringIndex, slot: you.slot });
+  you.u = s.u;
+  you.lat = s.lat;
 }
 
 // Everyone in race order: finishers by time, then by distance along the course.
 export function standings(race) {
-  return [race.you, ...race.bots].slice().sort((a, b) => {
+  return [...race.players, ...race.bots].slice().sort((a, b) => {
     if (a.finish != null || b.finish != null) {
       if (a.finish == null) return 1;
       if (b.finish == null) return -1;
